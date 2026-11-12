@@ -123,6 +123,11 @@
       B.OA(n[P['IN1+']], n[P['IN1-']], n[P.OUT1], o);
       B.OA(n[P['IN2+']], n[P['IN2-']], n[P.OUT2], o);
     },
+    ca3240(n, P, B) {
+      const o = { rails: [n[P['V+']], n[P['V-']]], drop: [2, 0.01], gain: 1e5 };
+      B.OA(n[P['IN1+']], n[P['IN1-']], n[P.OUT1], o);
+      B.OA(n[P['IN2+']], n[P['IN2-']], n[P.OUT2], o);
+    },
     lm741(n, P, B) {
       B.OA(n[P['IN+']], n[P['IN-']], n[P.OUT], { rails: [n[P['V+']], n[P['V-']]], drop: [1.5, 1.5], gain: 2e5 });
     },
@@ -244,6 +249,9 @@
     { id: 'LM741', name: 'LM741', title: 'Op-amp', cat: AN, layout: 'dip',
       desc: 'General purpose operational amplifier. Output swings to within 1.5 V of the rails.',
       pins: ['NULL', 'IN-', 'IN+', 'V-', 'NULL', 'OUT', 'V+', 'NC'], model: { kind: 'builtin', fn: 'lm741' } },
+    { id: 'CA3240', name: 'CA3240', title: 'Dual BiMOS op-amp (MOSFET inputs)', cat: AN, layout: 'dip',
+      desc: 'Two op-amps with MOSFET inputs (practically no input current). Output swings from V− up to V+ − 2 V. Supply 4–36 V; connect V− to ground for single-supply use.',
+      pins: ['OUT1', 'IN1-', 'IN1+', 'V-', 'IN2+', 'IN2-', 'OUT2', 'V+'], model: { kind: 'builtin', fn: 'ca3240' } },
     { id: 'LM393', name: 'LM393', title: 'Dual comparator (open collector)', cat: AN, layout: 'dip',
       desc: 'Output sinks current to GND when IN− > IN+, otherwise it is open. Needs a pull-up resistor on each output.',
       pins: ['OUT1', 'IN1-', 'IN1+', 'GND', 'IN2+', 'IN2-', 'OUT2', 'VCC'], model: { kind: 'builtin', fn: 'lm393' } },

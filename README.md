@@ -9,12 +9,12 @@ A graphical electronics simulator that runs in the browser with no build step an
 - **Schematic editor.** Drag parts from the palette and drag from a pin to draw a wire. You get undo/redo, copy/paste, rotate/flip, box select, pan and zoom. You can choose IEC (European) or ANSI (American) symbols.
 - **Components.**
   - Sources: ground, supply rail, DC source, battery, signal generator (sine/square/triangle/sawtooth), current source.
-  - Passive: R, C, electrolytic C, L, potentiometer, lamp.
-  - Semiconductors: diode, Zener, LED, NPN/PNP, N/P-MOSFET, op-amp.
+  - Passive: R, C, electrolytic C, L, potentiometer, photoresistor (LDR, with an illuminance slider), lamp.
+  - Semiconductors: diode, 1N4148, BAT85 (Schottky), Zener, LED, NPN/PNP, BC547 (A/B/C), N/P-MOSFET, op-amp.
   - Switches: toggle switch, push button, changeover switch.
   - Logic: gates with 2–4 inputs, logic input/output, clock, 7-segment display.
-- **Standard ICs** (48) with their real pinouts and pin numbers. Each IC needs its supply pins connected to work.
-  - Analog, timer & power: NE555, LM358, LM741, LM393 comparator, LM7805 regulator.
+- **Standard ICs** (49) with their real pinouts and pin numbers. Each IC needs its supply pins connected to work.
+  - Analog, timer & power: NE555, LM358, LM741, CA3240, LM393 comparator, LM7805 regulator.
   - 74xx gates: 00, 02, 04, 08, 10, 11, 14 (Schmitt), 20, 27, 32, 86, 125 (tri-state).
   - 74xx flip-flops, counters & registers: 74, 112 (JK), 174, 175, 160, 161, 192, 193 (up/down), 90, 93 (ripple), 164, 165, 595 (shift registers).
   - 74xx decoders, mux & arithmetic: 138, 139, 42, 47 (7-segment, active low), 151, 153, 157, 85 (comparator), 283 (adder).

@@ -124,5 +124,66 @@ const check = (name, cond, info) => { console.log((cond ? 'PASS ' : 'FAIL ') + n
   const r = run(doc, 1e-5, 1e-6, (e, n) => V(e, n, '1,-2'));
   const v = r.out[r.out.length - 1][1]; check('NMOS switch Vds', v > 0 && v < 0.2, v.toFixed(4) + ' V');
 }
+{
+  // Real parts: diode forward voltage at a set current (current source into the diode)
+  const vf = (type, I) => {
+    const doc = { comps: [], wires: [] };
+    const add = (t, x, y, props, rot = 0, id) => doc.comps.push({ id: id || t + doc.comps.length, type: t, x, y, rot, props: Object.assign(EL.defaultProps(t), props || {}) });
+    add('idc', 0, 0, { I }); add('gnd', 0, 2); add(type, 2, -2, {}, 0, 'd'); add('gnd', 4, -2);
+    const r = run(doc, 1e-4, 1e-6, (e, n) => V(e, n, '0,-2'));
+    return r.out[r.out.length - 1][1];
+  };
+  const a1 = vf('d1n4148', 1e-3), a10 = vf('d1n4148', 10e-3), a100 = vf('d1n4148', 0.1);
+  check('1N4148 forward voltage', Math.abs(a1 - 0.59) < 0.05 && Math.abs(a10 - 0.70) < 0.05 && a100 > 0.8 && a100 < 1.0, `${a1.toFixed(3)} / ${a10.toFixed(3)} / ${a100.toFixed(3)} V @ 1 / 10 / 100 mA`);
+  const b1 = vf('bat85', 1e-3), b10 = vf('bat85', 10e-3), b100 = vf('bat85', 0.1);
+  check('BAT85 forward voltage', b1 > 0.18 && b1 < 0.32 && b10 > 0.25 && b10 < 0.4 && b100 > 0.45 && b100 < 0.8, `${b1.toFixed(3)} / ${b10.toFixed(3)} / ${b100.toFixed(3)} V @ 1 / 10 / 100 mA`);
+  // reverse: 20 V through 1 kΩ, only leakage flows
+  for (const [type, lim] of [['d1n4148', 1e-7], ['bat85', 5e-6]]) {
+    const doc = { comps: [], wires: [] };
+    const add = (t, x, y, props, rot = 0, id) => doc.comps.push({ id: id || t + doc.comps.length, type: t, x, y, rot, props: Object.assign(EL.defaultProps(t), props || {}) });
+    add('rail', 0, 0, { V: -20 }); add('res', 2, 0, { R: 1000 }); add(type, 6, 0, {}, 0, 'd'); add('gnd', 8, 0);
+    const r = run(doc, 1e-4, 1e-6, (e, n) => n.compEls.get('d').els[0].i);
+    const i = r.out[r.out.length - 1][1]; check(`${type} blocks in reverse`, i < 0 && -i < lim, (i * 1e6).toFixed(3) + ' µA');
+  }
+}
+{
+  // BC547B: 10 µA base current → I_C ≈ 2.9 mA, V_BE ≈ 0.66 V; saturates as a switch
+  const mk = (rb, rc) => {
+    const doc = { comps: [], wires: [] };
+    const add = (t, x, y, props, rot = 0, id) => doc.comps.push({ id: id || t + doc.comps.length, type: t, x, y, rot, props: Object.assign(EL.defaultProps(t), props || {}) });
+    add('bc547', 0, 0, {}, 0, 'q'); add('gnd', 1, 2); add('res', 1, -4, { R: rc }, 1); add('rail', 1, -6, { V: 10 });
+    add('res', -4, 0, { R: rb }); add('rail', -6, 0, { V: 5 });
+    return run(doc, 1e-4, 1e-6, (e, n) => [n.compEls.get('q').els[0].ic, n.compEls.get('q').els[0].ib, V(e, n, '-2,0'), V(e, n, '1,-2')]).out.pop()[1];
+  };
+  const [ic, ib, vbe] = mk(434e3, 1000);
+  check('BC547B active region', Math.abs(ic / ib - 290) < 3 && vbe > 0.62 && vbe < 0.70, `Ic=${(ic * 1e3).toFixed(2)} mA, hFE=${(ic / ib).toFixed(0)}, Vbe=${vbe.toFixed(3)} V`);
+  const sat = mk(10e3, 1000);
+  check('BC547B saturated switch', sat[3] > 0.01 && sat[3] < 0.2, `Vce=${sat[3].toFixed(3)} V`);
+}
+{
+  // Photoresistor in a divider with 10 kΩ from 5 V: 10 lx → R = 10 kΩ → 2.5 V; brighter → lower R, dark → R_dark
+  const mk = (lux) => {
+    const doc = { comps: [], wires: [] };
+    const add = (t, x, y, props, rot = 0, id) => doc.comps.push({ id: id || t + doc.comps.length, type: t, x, y, rot, props: Object.assign(EL.defaultProps(t), props || {}) });
+    add('rail', 0, 0, { V: 5 }); add('res', 2, 0, { R: 10000 }); add('ldr', 6, 0, { lux, Rdark: 1e9 }); add('gnd', 8, 0);
+    return run(doc, 1e-4, 1e-6, (e, n) => V(e, n, '4,0')).out.pop()[1];
+  };
+  const v10 = mk(10), v1k = mk(1000), v0 = mk(0);
+  const r1k = 1e4 * v1k / (5 - v1k);
+  check('Photoresistor', Math.abs(v10 - 2.5) < 0.01 && Math.abs(r1k - 1e4 * Math.pow(100, -0.7)) < 2 && v0 > 4.99, `10 lx: ${v10.toFixed(3)} V, 1 klx: ${r1k.toFixed(0)} Ω, dark: ${v0.toFixed(4)} V`);
+}
+{
+  // CA3240 as a single-supply voltage follower (9 V): follows 3 V, reaches 0 V, clips at V+ − 2 V
+  const g = EL.ics.geom(EL.ics.get('CA3240')), at = (nm) => g.pins.find((p) => p.name === nm);
+  const mk = (vin) => {
+    const doc = { comps: [{ id: 'u', type: 'ic', x: 0, y: 0, rot: 0, props: { ic: 'CA3240' } },
+      { id: 'vp', type: 'rail', x: at('V+').x, y: at('V+').y, rot: 0, props: { V: 9 } }, { id: 'g', type: 'gnd', x: at('V-').x, y: at('V-').y, rot: 0, props: {} },
+      { id: 'in', type: 'rail', x: at('IN1+').x, y: at('IN1+').y, rot: 0, props: { V: vin } }],
+      wires: [{ x1: at('OUT1').x, y1: at('OUT1').y, x2: at('IN1-').x, y2: at('IN1-').y }] };
+    return run(doc, 1e-4, 1e-6, (e, n) => V(e, n, at('OUT1').x + ',' + at('OUT1').y)).out.pop()[1];
+  };
+  const a = mk(3), b = mk(0), c = mk(8.5);
+  check('CA3240 follower', Math.abs(a - 3) < 1e-3 && Math.abs(b) < 0.02 && Math.abs(c - 7) < 0.02, `3 V → ${a.toFixed(4)}, 0 V → ${b.toFixed(4)}, 8.5 V → ${c.toFixed(3)}`);
+}
 console.log(fails ? `\n${fails} FAILED` : '\nAll passed');
 process.exit(fails ? 1 : 0);

@@ -229,14 +229,16 @@
     stamp(S) { this.i = this.fn(S.tNext); S.cur(this.n[0], this.n[1], this.i); }
   }
 
-  /** Shockley diode with optional reverse (Zener) breakdown. p: {vf (V @ 10 mA), n, vz} */
+  /** Shockley diode with optional series resistance and reverse (Zener) breakdown.
+      p: {vf (V @ 10 mA) or Is, n, rs, vz (reverse voltage @ 10 mA)} */
   class Diode {
     constructor(a, k, p = {}) {
       this.n = [a, k];
       this.nVt = (p.n || 1) * VT;
       const vf = p.vf ?? 0.7;
       this.Is = p.Is ?? 0.01 / Math.exp(vf / this.nVt);
-      this.vzOff = p.vz > 0 ? Math.max(p.vz - vf, 0.1) : 0;
+      this.Rs = p.rs > 0 ? p.rs : 0;
+      this.vzOff = p.vz > 0 ? Math.max(p.vz - this.nVt * Math.log(0.01 / this.Is + 1), 0.1) : 0;
       this.vcrit = this.nVt * Math.log(this.nVt / (Math.SQRT2 * this.Is));
       this.vLast = 0; this.vd = 0; this.id = 0; this.gd = 0; this.i = 0;
       this.nonlinear = true;
@@ -247,10 +249,23 @@
       if (this.vzOff > 0 && vd < -this.vzOff * 0.5) {
         const vr = pnjlim(-vd - this.vzOff, -this.vLast - this.vzOff, nVt, this.vcrit);
         vd = -vr - this.vzOff;
-      } else vd = pnjlim(vd, this.vLast, nVt, this.vcrit);
+      } else if (!this.Rs) vd = pnjlim(vd, this.vLast, nVt, this.vcrit);
       this.vLast = vd;
-      const e = Math.exp(Math.min(vd / nVt, 200));
+      // with series resistance, solve vj + Rs·I(vj) = vd for the junction voltage (the current is then bounded by vd / Rs)
+      let vj = vd;
+      const fwdRs = this.Rs > 0 && vd > 0;
+      if (fwdRs) {
+        const rIs = this.Rs * Is;
+        vj = Math.min(vd, nVt * Math.log(1 + vd / rIs));
+        for (let k = 0; k < 50; k++) {
+          const ej = Math.exp(vj / nVt), d = (vj + rIs * (ej - 1) - vd) / (1 + (rIs * ej) / nVt);
+          vj -= d;
+          if (Math.abs(d) < 1e-13) break;
+        }
+      }
+      const e = Math.exp(Math.min(vj / nVt, 200));
       let id = Is * (e - 1), gd = (Is * e) / nVt;
+      if (fwdRs) gd /= 1 + this.Rs * gd;
       if (this.vzOff > 0) {
         const er = Math.exp(Math.min((-vd - this.vzOff) / nVt, 200));
         id -= Is * er;

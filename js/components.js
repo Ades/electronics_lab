@@ -224,6 +224,32 @@
     },
   });
 
+  /** Photoresistor resistance: R10·(E / 10 lx)^−γ in parallel with the dark resistance. */
+  function ldrR(p) {
+    const dark = Math.max(p.Rdark, 1e-3);
+    if (!(p.lux > 0)) return dark;
+    const lit = Math.max(p.R10, 1e-3) * Math.pow(p.lux / 10, -p.gamma);
+    return Math.max((lit * dark) / (lit + dark), 1e-3);
+  }
+  reg('ldr', {
+    name: 'Photoresistor (LDR)', cat: 'Passive', prefix: 'R', pins: TWO, box: { x1: -2, y1: -1.7, x2: 2, y2: 0.6 },
+    desc: 'Light-dependent resistor: R = R₁₀·(E / 10 lx)^−γ, limited by the dark resistance. Drag the illuminance slider while the simulation runs. Defaults resemble a GL5528.',
+    props: [
+      num('lux', 'Illuminance', 100, 'lx', { min: 0, logSlider: [0.1, 10000] }),
+      num('R10', 'Resistance @ 10 lx', 10000, 'Ω', { min: 1e-3 }), num('gamma', 'Sensitivity γ', 0.7, '', { min: 0 }),
+      num('Rdark', 'Dark resistance', 1e6, 'Ω', { min: 1e-3 }),
+    ],
+    value: (c) => `${U.fmt(c.props.lux, 'lx')} → ${U.fmt(ldrR(c.props), 'Ω')}`,
+    draw(g) {
+      g.lead(-2, 0, -1.2, 0, 0); g.lead(1.2, 0, 2, 0, 1);
+      if (g.iec) g.rect(-1.2, -0.42, 1.2, 0.42, 'bg');
+      else g.poly([-1.2, 0, -1, -0.45, -0.6, 0.45, -0.2, -0.45, 0.2, 0.45, 0.6, -0.45, 1, 0.45, 1.2, 0]);
+      g.arrow(-0.95, -1.55, -0.35, -0.7, 0.22); g.arrow(-0.3, -1.55, 0.3, -0.7, 0.22);
+    },
+    build(c, n, B) { B.R(n[0], n[1], ldrR(c.props)); },
+    measure(c, st) { const m = twoMeasure(c, st); m.rows = [['Resistance', U.fmt(ldrR(c.props), 'Ω', 4)]]; return m; },
+  });
+
   reg('lamp', {
     name: 'Lamp', cat: 'Passive', prefix: 'LA', pins: TWO, box: { x1: -2, y1: -1, x2: 2, y2: 1 },
     props: [num('R', 'Hot resistance', 100, 'Ω', { min: 1e-3 }), num('Prated', 'Rated power', 0.25, 'W', { min: 1e-6 })],
@@ -254,6 +280,34 @@
     build(c, n, B) { B.D(n[0], n[1], { vf: c.props.vf, n: 1 }); },
     measure: twoMeasure,
   });
+
+  /* Real diode types (SPICE parameters from the manufacturers' models). */
+  const DIODE_PARTS = [
+    ['d1n4148', '1N4148', 'Small-signal switching diode: about 0.58 V at 1 mA and 0.69 V at 10 mA. Max 75 V reverse, 200 mA forward.',
+      { Is: 2.52e-9, n: 1.752, rs: 0.568, vz: 100 }, 75, 0.2, false],
+    ['bat85', 'BAT85', 'Schottky diode with low forward voltage: about 0.23 V at 1 mA and 0.31 V at 10 mA. Max 30 V reverse, 200 mA forward.',
+      { Is: 2.117e-7, n: 1.016, rs: 2.637, vz: 36 }, 30, 0.2, true],
+  ];
+  for (const [type, part, desc, model, vrMax, ifMax, schottky] of DIODE_PARTS) {
+    reg(type, {
+      name: part + (schottky ? ' Schottky diode' : ' diode'), cat: 'Semiconductors', prefix: 'D',
+      pins: [{ x: -2, y: 0, name: 'A' }, { x: 2, y: 0, name: 'K' }], box: { x1: -2, y1: -0.7, x2: 2, y2: 0.7 },
+      desc, part,
+      value: () => part,
+      draw(g) {
+        g.lead(-2, 0, -0.5, 0, 0); g.lead(0.5, 0, 2, 0, 1); diodeBody(g);
+        if (schottky) g.poly([0.24, -0.38, 0.24, -0.6, 0.5, -0.6, 0.5, 0.6, 0.76, 0.6, 0.76, 0.38]);
+        else g.line(0.5, -0.6, 0.5, 0.6);
+      },
+      build(c, n, B) { B.D(n[0], n[1], model); },
+      measure(c, st) {
+        const m = twoMeasure(c, st);
+        if (m.I > ifMax) m.warn = `Over-current – max ${U.fmt(ifMax, 'A')}`;
+        else if (-m.V > vrMax) m.warn = `Reverse voltage above ${vrMax} V`;
+        return m;
+      },
+    });
+  }
 
   reg('zener', {
     name: 'Zener diode', cat: 'Semiconductors', prefix: 'D', pins: [{ x: -2, y: 0, name: 'A' }, { x: 2, y: 0, name: 'K' }], box: { x1: -2, y1: -0.8, x2: 2, y2: 0.8 },
@@ -313,6 +367,26 @@
       measure: bjtMeasure,
     });
   }
+
+  const BC547_HFE = { A: 180, B: 290, C: 520 };
+  reg('bc547', {
+    name: 'BC547 NPN transistor', cat: 'Semiconductors', prefix: 'Q', pins: BJT_PINS, box: { x1: -2, y1: -2, x2: 1.9, y2: 2 },
+    desc: 'General-purpose small-signal NPN transistor. Max 45 V (C–E), 100 mA, 500 mW. Gain group A/B/C: typical h_FE 180 / 290 / 520.',
+    props: [sel('grade', 'Gain group', 'B', [['A', 'BC547A (h_FE ≈ 180)'], ['B', 'BC547B (h_FE ≈ 290)'], ['C', 'BC547C (h_FE ≈ 520)']])],
+    value: (c) => 'BC547' + c.props.grade,
+    draw: bjtDraw(false),
+    build(c, n, B) { B.Q(n[1], n[0], n[2], 1, { beta: BC547_HFE[c.props.grade] || BC547_HFE.B, Is: 2.4e-14, betaR: 8 }); },
+    measure(c, st) {
+      const m = bjtMeasure(c, st), e = st.els[0];
+      if (!e) return m;
+      const vce = st.v[1] - st.v[2];
+      m.rows.push(['P', U.fmt(Math.abs(vce * e.ic), 'W', 3)]);
+      if (e.ic > 0.1) m.warn = 'Over-current – max I_C is 100 mA';
+      else if (vce > 45) m.warn = 'V_CE above the 45 V maximum';
+      else if (vce * e.ic > 0.5) m.warn = 'Over 500 mW – the transistor overheats';
+      return m;
+    },
+  });
 
   function mosDraw(pmos) {
     return (g) => {
@@ -680,8 +754,8 @@
   /* ---------- palette categories ---------- */
   EL.paletteCats = [
     ['Sources', ['gnd', 'rail', 'vdc', 'battery', 'vac', 'idc']],
-    ['Passive', ['res', 'cap', 'ecap', 'ind', 'pot', 'lamp']],
-    ['Semiconductors', ['diode', 'zener', 'led', 'npn', 'pnp', 'nmos', 'pmos', 'opamp']],
+    ['Passive', ['res', 'cap', 'ecap', 'ind', 'pot', 'ldr', 'lamp']],
+    ['Semiconductors', ['diode', 'd1n4148', 'bat85', 'zener', 'led', 'npn', 'pnp', 'bc547', 'nmos', 'pmos', 'opamp']],
     ['Switches', ['switch', 'button', 'spdt']],
     ['Meters & probes', ['vmeter', 'ameter', 'probe']],
     ['Logic', ['logicin', 'logicout', 'clock', 'and', 'nand', 'or', 'nor', 'xor', 'xnor', 'not', 'buf', 'seg7']],

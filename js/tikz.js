@@ -57,7 +57,9 @@
         case 'ecap': bip('eC', 0, 1); break;
         case 'ind': bip('L', 0, 1); break;
         case 'lamp': bip('lamp', 0, 1); break;
-        case 'diode': bip('D*', 0, 1); break;
+        case 'ldr': bip('phR', 0, 1); break;
+        case 'diode': case 'd1n4148': bip('D*', 0, 1); break;
+        case 'bat85': bip('sD*', 0, 1); break;
         case 'zener': bip('zD*', 0, 1); break;
         case 'led': bip('leD*', 0, 1); break;
         case 'vdc': bip('V', 1, 0); break;
@@ -83,8 +85,8 @@
           else { const [dx, dy] = dir(0, -1.2); out.push(`\\draw ${pt(0)} -- ${L(0, -1.2)} node[anchor=${anchorFor(dx, dy)}] {$${v}$};`); }
           break;
         }
-        case 'npn': case 'pnp':
-          node(c.type, L(-0.6, 0), 'B', [['B', 0, true], ['C', 1, false], ['E', 2, false]]); break;
+        case 'npn': case 'pnp': case 'bc547':
+          node(c.type === 'pnp' ? 'pnp' : 'npn', L(-0.6, 0), 'B', [['B', 0, true], ['C', 1, false], ['E', 2, false]]); break;
         case 'nmos': case 'pmos':
           node(c.type, L(-0.75, 0), 'G', [['G', 0, true], ['D', 1, false], ['S', 2, false]]); break;
         case 'opamp': node('op amp', L(0, 0), null, [['-', 0, true], ['+', 1, true], ['out', 2, true]]); break;
@@ -144,6 +146,8 @@
       case 'zener': return texVal(p.vz, 'V');
       case 'vac': return `${texVal(p.amp, 'V')}, ${texVal(p.f, 'Hz')}`;
       case 'lamp': return texVal(p.Prated, 'W');
+      case 'd1n4148': case 'bat85': return EL.types[c.type].part;
+      case 'bc547': return 'BC547' + texEsc(p.grade);
       default: return '';
     }
   }

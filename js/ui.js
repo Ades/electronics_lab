@@ -299,6 +299,15 @@
         r.addEventListener('change', () => app.commit());
         f.append(r);
       }
+      if (p.logSlider) {
+        const [a, b] = p.logSlider, span = Math.log(b / a);
+        const pos = (v) => Math.round(U.clamp(Math.log(Math.max(v, a) / a) / span, 0, 1) * 1000);
+        const r = h('input', { type: 'range', min: 0, max: 1000, step: 1, value: pos(c.props[p.key]), class: 'range' });
+        r.addEventListener('input', () => { const v = +(a * Math.exp((span * +r.value) / 1000)).toPrecision(3); c.props[p.key] = v; inp.value = fmtInput(v); app.interactChanged(); });
+        r.addEventListener('change', () => app.commit());
+        inp.addEventListener('change', () => { r.value = pos(c.props[p.key]); });
+        f.append(r);
+      }
       return f;
       function fmtInput(v) { return typeof v === 'number' ? U.fmt(v, '', 4).replace(/ $/, '').replace(' ', '') : String(v ?? ''); }
     }
