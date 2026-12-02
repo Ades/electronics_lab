@@ -51,6 +51,7 @@
       if (doc && doc.comps && doc.comps.length) this.loadDoc(doc, localStorage.getItem('elab.filename') || null, true);
       else this.loadDoc(U.clone(EL.examples[0].doc), EL.examples[0].title, true);
       this.ui.buildPalette();
+      this.challenges = new EL.Challenges(this);
       requestAnimationFrame((t) => this.loop(t));
     },
 
@@ -333,6 +334,7 @@
         this._liveT = ts;
         this.ui.updateLive();
         this.scope.updateReadouts();
+        if (this.challenges) this.challenges.tick();
         if (sim.running) this.editor.updateTooltip();
         this.updateStatus();
       }
@@ -404,6 +406,7 @@
       on('#btnOpen', () => this.openFile());
       on('#btnSave', () => this.saveFile());
       on('#btnExamples', () => this.ui.examplesDialog());
+      on('#btnChallenges', () => this.challenges.dialog());
       on('#btnUndo', () => this.undo());
       on('#btnRedo', () => this.redo());
       on('#toolSelect', () => this.editor.setTool('select'));

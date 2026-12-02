@@ -35,6 +35,14 @@ A graphical electronics simulator that runs in the browser with no build step an
   - Record voltages, currents, power, node voltages and component values as table columns: by hand (**Record** / `M`), automatically at a simulation-time interval, or with a **parameter sweep** that steps a component value and records one row per step (e.g. diode I–U curves).
   - Plot any column against any other (two Y-axes when the units differ) and export to CSV. The table is saved with the circuit.
 - **Digital oscilloscope mode** shows logic-analyser lanes with an adjustable threshold and an optional bus lane that decodes the channels as a binary number.
+- **Challenges.** 24 guided build exercises in six themes, each ordered from beginner to advanced:
+  - *DC basics:* light an LED, Ohm's law with meters, voltage divider, series and parallel, potentiometer dimmer.
+  - *Diodes & power supplies:* half-wave rectifier, Zener regulator, bridge rectifier, 5 V supply with a 7805.
+  - *Transistors:* BJT switch, MOSFET switch with pull-down, automatic night light.
+  - *Capacitors & timing:* RC charging, RC low-/high-pass filters, 555 blinker, 555 one-shot timer.
+  - *Op-amps:* non-inverting amplifier, inverting amplifier with virtual ground, comparator and PWM.
+  - *Digital logic:* switches as AND/OR, NAND is universal, binary full adder, SR latch, binary/decade counter.
+  - A panel over the canvas shows one step at a time and checks your circuit live (connections, values, measured voltages and currents, frequency response, pulse timing, logic truth tables) with hints when something is wrong. Part names in the text are clickable to place the part. The chooser can filter by level, progress is saved in the browser, and each challenge can show its solution.
 - **CircuiTikZ export.** Produces a complete standalone `.tex` document or just the `circuitikz` environment, in European or American style.
 
 ## Simulation engine
@@ -53,6 +61,7 @@ The engine uses Modified Nodal Analysis with trapezoidal or backward-Euler integ
 | `js/scope.js` | Oscilloscope (analog and digital modes) |
 | `js/datatable.js` | Data table, plot, parameter sweep, CSV export |
 | `js/tikz.js` | CircuiTikZ exporter |
+| `js/challenges.js` | Guided challenges: step texts, live checks, reference solutions, step panel |
 | `js/ui.js`, `js/main.js` | Panels, dialogs, application controller |
 
 ## Tests
@@ -60,5 +69,6 @@ The engine uses Modified Nodal Analysis with trapezoidal or backward-Euler integ
 ```sh
 node test/simtest.js                # simulator checks (RC, rectifier, BJT, op-amp, 555, logic, ICs, …)
 node test/ictest.js                 # functional checks of the standard IC library
+node test/challengetest.js          # replays every challenge on its reference solution and checks each step
 node test/tikzexport.js /tmp/out    # writes .tex files for the examples and every component
 ```
