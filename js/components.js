@@ -69,7 +69,7 @@
 
   reg('battery', {
     name: 'Battery', cat: 'Sources', prefix: 'B', pins: VERT, box: BOXV,
-    props: [num('V', 'Voltage', 9, 'V')],
+    props: [num('V', 'Voltage', 9, 'V', { adjust: 10 })],
     value: (c) => U.fmt(c.props.V, 'V'),
     draw(g) {
       g.lead(0, -2, 0, -0.3, 0); g.lead(0, 0.3, 0, 2, 1);
