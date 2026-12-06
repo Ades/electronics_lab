@@ -185,6 +185,8 @@
       eng.method = this.doc.settings.method;
       this.sim.net = net;
       this.sim.engine = eng;
+      // parts that watch every simulation step (e.g. a multiplexed display's persistence of vision)
+      this._samplers = this.doc.comps.filter((c) => EL.types[c.type].sampleStep && net.compEls.get(c.id)).map((c) => ({ c, t: EL.types[c.type], els: net.compEls.get(c.id).els }));
       if (old && old.t > 0 && eng.t === 0) this.scope.clear();
       if (!this.sim.running || eng.t === 0) eng.preview();
       if (eng.error) this._onSimError(); else this._showError(null);
@@ -321,6 +323,7 @@
           if (!eng.step()) break;
           sim.debt -= eng.dt;
           this.scope.sample(eng.t); this.table.sample(eng.t);
+          if (this._samplers) for (const s of this._samplers) s.t.sampleStep(s.c, s.els, t0);
           if ((++k & 7) === 0 && performance.now() - t0 > 12) { sim.lagging = true; sim.debt = 0; break; }
         }
         if (eng.error) this._onSimError();

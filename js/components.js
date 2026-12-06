@@ -250,22 +250,52 @@
     measure(c, st) { const m = twoMeasure(c, st); m.rows = [['Resistance', U.fmt(ldrR(c.props), 'Ω', 4)]]; return m; },
   });
 
+  /** Lamp current: fixed resistor, or the filament model's present resistance. */
+  const lampR = (c, st) => (st && st.els[0] && st.els[0].state && st.els[0].state.R) || c.props.R;
+  const lampI = (c, st) => (st && st.els[0] ? (st.els[0].state ? (st.v[0] - st.v[1]) / lampR(c, st) : st.els[0].i) : 0);
   reg('lamp', {
     name: 'Lamp', cat: 'Passive', prefix: 'LA', pins: TWO, box: { x1: -2, y1: -1, x2: 2, y2: 1 },
-    props: [num('R', 'Hot resistance', 100, 'Ω', { min: 1e-3 }), num('Prated', 'Rated power', 0.25, 'W', { min: 1e-6 })],
+    desc: 'Fixed resistance, or a filament (halogen) lamp whose resistance rises from the cold value towards the hot value as it heats up.',
+    props: [
+      num('R', 'Hot resistance', 100, 'Ω', { min: 1e-3 }), num('Prated', 'Rated power', 0.25, 'W', { min: 1e-6 }),
+      sel('model', 'Model', 'fixed', [['fixed', 'Fixed resistance'], ['filament', 'Filament (heats up)']]),
+      num('Rcold', 'Cold resistance (filament)', 10, 'Ω', { min: 1e-3 }),
+    ],
     value: (c) => U.fmt(c.props.Prated, 'W'),
     draw(g, c) {
       const st = g.st;
       if (st && st.els[0]) {
-        const P = st.els[0].i * st.els[0].i * c.props.R, b = U.clamp(P / c.props.Prated, 0, 1.2);
+        const i = lampI(c, st), P = i * i * lampR(c, st), b = U.clamp(P / c.props.Prated, 0, 1.2);
         if (b > 0.02) g.glow(0, 0, 1.9, '255,200,60', Math.min(b, 1));
       }
       g.lead(-2, 0, -0.9, 0, 0); g.lead(0.9, 0, 2, 0, 1);
       g.circle(0, 0, 0.9, 'bg');
       g.line(-0.64, -0.64, 0.64, 0.64); g.line(-0.64, 0.64, 0.64, -0.64);
     },
-    build(c, n, B) { B.R(n[0], n[1], c.props.R); },
-    measure(c, st) { const m = twoMeasure(c, st); m.rows = [['Brightness', Math.round(U.clamp(m.P / c.props.Prated, 0, 1) * 100) + ' %']]; return m; },
+    build(c, n, B) {
+      if (c.props.model !== 'filament') { B.R(n[0], n[1], c.props.R); return; }
+      // Filament: normalised temperature T follows P / P_rated with a 60 ms thermal time constant;
+      // R = R_cold + (R_hot − R_cold)·T^0.6, so the rated power gives the hot resistance.
+      const Rh = c.props.R, Rc = Math.min(c.props.Rcold, Rh), Pr = c.props.Prated, tau = 0.06;
+      B.behav(n, {
+        outputs: [],
+        init: () => ({ T: 0, R: Rc, t: null }),
+        logic(x) {
+          const s = x.state, dt = s.t == null ? 0 : Math.max(0, x.t - s.t);
+          const v = x.v(0) - x.v(1), P = (v * v) / s.R;
+          s.T += (P / Pr - s.T) * Math.min(1, dt / tau);
+          s.R = Rc + (Rh - Rc) * Math.pow(U.clamp(s.T, 0, 4), 0.6);
+          s.t = x.t;
+        },
+        stamp(S, self) { S.cond(n[0], n[1], 1 / self.state.R); },
+      });
+    },
+    measure(c, st) {
+      const V = st.v[0] - st.v[1], I = lampI(c, st), P = V * I;
+      const rows = [['Brightness', Math.round(U.clamp(P / c.props.Prated, 0, 1) * 100) + ' %']];
+      if (c.props.model === 'filament') rows.push(['Resistance', U.fmt(lampR(c, st), 'Ω', 3)]);
+      return { V, I, P, rows };
+    },
   });
 
   /* ================= Semiconductors ================= */
@@ -450,10 +480,44 @@
     measure(c, st) { const e = st.els[0]; return { V: st.v[0] - st.v[1], I: e ? e.i : 0 }; },
   });
 
+  /**
+   * Contact bounce: after the switch is operated, the moving contact makes and breaks the new
+   * contact a few times during ~2 ms before it settles. The Behavioral closes pins pairs[k] while
+   * its contact state is k (null = all open). Between makes, a changeover switch touches nothing
+   * (break-before-make); a push button falls back to where it came from (backToFrom).
+   */
+  const BOUNCE = [0.12, 0.2, 0.15, 0.3, 0.1, 0.25, 0.18, 0.4, 0.22].map((ms) => ms * 1e-3); // make/break intervals
+  // Intervals used by successive operations (odd: the contact ends on its target). A real switch
+  // bounces a different number of times every time, so the number of extra edges varies.
+  const BOUNCE_N = [5, 7, 9, 1, 1, 3, 9, 5, 1, 7, 9, 1];
+  function bounceSwitch(n, B, target, pairs, backToFrom) {
+    B.behav(n, {
+      outputs: [],
+      init: () => ({ target, from: target, t0: -1, cur: target, ops: 0, len: BOUNCE.length }),
+      logic(x) {
+        const s = x.state;
+        if (s.target !== target) {
+          s.from = s.cur; s.target = target; s.t0 = x.t;
+          s.ops = (s.ops || 0) + 1; s.len = BOUNCE_N[s.ops % BOUNCE_N.length];
+        }
+        if (s.t0 < 0) { s.cur = target; return; }
+        const len = s.len || BOUNCE.length;
+        let t = s.t0, k = 0;
+        while (k < len && t + BOUNCE[k] <= x.t) t += BOUNCE[k++];
+        s.cur = k >= len || k % 2 === 0 ? target : backToFrom ? s.from : null;
+        if (k >= len) s.t0 = -1;
+      },
+      stamp(S, self) {
+        pairs.forEach(([a, b], k) => S.cond(n[a], n[b], self.state.cur === k ? 1e3 : 1e-9));
+      },
+    });
+  }
+  const bounceProp = bool('bounce', 'Contact bounce', false);
+
   reg('button', {
     name: 'Push button', cat: 'Switches', prefix: 'S', pins: TWO, box: { x1: -2, y1: -1.5, x2: 2, y2: 0.4 },
-    desc: 'Momentary switch – closed while you hold the mouse button on it.',
-    props: [],
+    desc: 'Momentary switch – closed while you hold the mouse button on it. With contact bounce on, it makes and breaks a few times (about 2 ms) each time it is pressed or released – like a real micro switch.',
+    props: [bounceProp],
     press(c, down) { c.state = down; return true; },
     draw(g, c) {
       const down = !!c.state;
@@ -463,23 +527,32 @@
       g.width(1.3); g.line(-1.15, y, 1.15, y); g.width(1);
       g.line(0, y, 0, y - 0.6); g.line(-0.35, y - 0.6, 0.35, y - 0.6);
     },
-    build(c, n, B) { if (c.state) B.R(n[0], n[1], 1e-3); },
-    measure(c, st) { const e = st.els[0]; return { V: st.v[0] - st.v[1], I: e ? e.i : 0 }; },
+    build(c, n, B) {
+      if (c.props.bounce) bounceSwitch(n, B, c.state ? 0 : 1, [[0, 1]], true); // state 1 = open
+      else if (c.state) B.R(n[0], n[1], 1e-3);
+    },
+    measure(c, st) { const e = st.els[0]; return { V: st.v[0] - st.v[1], I: e && !e.state ? e.i : NaN }; },
   });
 
+  const spdtPos = (c) => (c.props.momentary ? (c.state ? 'B' : 'A') : c.props.pos);
   reg('spdt', {
     name: 'Changeover switch', cat: 'Switches', prefix: 'S',
     pins: [{ x: -2, y: 0, name: 'COM' }, { x: 2, y: -1, name: 'A' }, { x: 2, y: 1, name: 'B' }], box: { x1: -2, y1: -1.3, x2: 2, y2: 1.3 },
-    desc: 'Single-pole double-throw switch. Click to change over.',
-    props: [sel('pos', 'Position', 'A', [['A', 'A (upper)'], ['B', 'B (lower)']])],
+    desc: 'Single-pole double-throw switch. Click to change over. Momentary: rests on A and moves to B while held (a micro switch with NC = A and NO = B).',
+    props: [sel('pos', 'Position', 'A', [['A', 'A (upper)'], ['B', 'B (lower)']]), bool('momentary', 'Momentary (held = B)', false), bounceProp],
     value: () => '',
-    click(c) { c.props.pos = c.props.pos === 'A' ? 'B' : 'A'; return true; },
+    click(c) { if (c.props.momentary) return false; c.props.pos = c.props.pos === 'A' ? 'B' : 'A'; return true; },
+    press(c, down) { if (!c.props.momentary) return false; c.state = down; return true; },
     draw(g, c) {
       g.lead(-2, 0, -1, 0, 0); g.lead(1, -1, 2, -1, 1); g.lead(1, 1, 2, 1, 2);
       g.circle(-1, 0, 0.14, true); g.circle(1, -1, 0.14, true); g.circle(1, 1, 0.14, true);
-      g.width(1.3); g.line(-1, 0, 0.92, c.props.pos === 'A' ? -0.9 : 0.9); g.width(1);
+      g.width(1.3); g.line(-1, 0, 0.92, spdtPos(c) === 'A' ? -0.9 : 0.9); g.width(1);
     },
-    build(c, n, B) { B.R(n[0], c.props.pos === 'A' ? n[1] : n[2], 1e-3); },
+    build(c, n, B) {
+      const p = spdtPos(c);
+      if (c.props.bounce) bounceSwitch(n, B, p === 'A' ? 0 : 1, [[0, 1], [0, 2]]);
+      else B.R(n[0], p === 'A' ? n[1] : n[2], 1e-3);
+    },
   });
 
   /* ================= Meters & probes ================= */
@@ -499,14 +572,15 @@
   reg('vmeter', {
     name: 'Voltmeter', cat: 'Meters & probes', prefix: 'VM', pins: [{ x: -2, y: 0, name: '+' }, { x: 2, y: 0, name: '−' }],
     box: meterBoxBounds, noLabel: true,
-    desc: 'Ideal voltmeter (infinite input resistance). Shows V(+) − V(−).',
-    props: [bool('scope', 'Show in oscilloscope', false)],
+    desc: 'Shows V(+) − V(−). Ideal by default (infinite input resistance); choose a real meter to see how its input resistance loads the circuit.',
+    props: [sel('rin', 'Input resistance', 'ideal', [['ideal', 'Ideal (∞)'], ['1e7', '10 MΩ (Fluke 45)'], ['1e6', '1 MΩ (DT832)']]), bool('scope', 'Show in oscilloscope', false)],
     draw(g, c) {
       g.lead(-2, 0, -1, 0, 0); g.lead(1, 0, 2, 0, 1);
       g.circle(0, 0, 1, 'bg'); g.text('V', 0, 0.03, { size: 0.9, weight: 650 });
       g.text('+', -1.45, -0.5, { size: 0.5 });
       meterBox(g, c, g.st ? U.fmt(g.st.v[0] - g.st.v[1], 'V', 4, true) : '— V');
     },
+    build(c, n, B) { const r = +c.props.rin; if (r > 0) B.R(n[0], n[1], r); },
     measure(c, st) { return { V: st.v[0] - st.v[1] }; },
   });
 
@@ -674,6 +748,85 @@
       H(x0, y0, 0); V(x1, y0, ym, 1); V(x1, ym, y1, 2); H(x0, y1, 3); V(x0, ym, y1, 4); V(x0, y0, ym, 5); H(x0, ym, 6);
       g.text('COM', 1, 6.1, { size: 0.45, color: g.th.muted });
     },
+  });
+
+  /** Draw one 7-segment digit centred at (ox, oy), W wide and Hh tall; on(i) for segment i = a…g. */
+  function drawDigit(g, ox, oy, W, Hh, on, col) {
+    const L = 0.08, w = Math.min(W, Hh) * 0.12, x0 = ox - W / 2, x1 = ox + W / 2, y0 = oy - Hh / 2, ym = oy, y1 = oy + Hh / 2;
+    const fill = (i) => (on(i) ? col : g.th.segOff);
+    const H = (y, i) => g.poly([x0 + L, y, x0 + L + w, y - w, x1 - L - w, y - w, x1 - L, y, x1 - L - w, y + w, x0 + L + w, y + w], true, fill(i), null, false);
+    const V = (x, ya, yb, i) => g.poly([x, ya + L, x + w, ya + L + w, x + w, yb - L - w, x, yb - L, x - w, yb - L - w, x - w, ya + L + w], true, fill(i), null, false);
+    H(y0, 0); V(x1, y0, ym, 1); V(x1, ym, y1, 2); H(y1, 3); V(x0, ym, y1, 4); V(x0, y0, ym, 5); H(ym, 6);
+  }
+  /** Real time (performance.now) at which each segment of a 4-digit display was last lit. */
+  const SEG_SEEN = new WeakMap();
+  /** Digit shown by 7 segment states (a…g), ' ' when dark, '?' for a pattern that is not 0–9. */
+  EL.segDigit = (bits) => {
+    const pat = bits.reduce((a, b, i) => a | ((b ? 1 : 0) << (6 - i)), 0);
+    if (!pat) return ' ';
+    const d = EL.ics.SEG.indexOf(pat);
+    return d >= 0 ? String(d) : '?';
+  };
+
+  reg('seg7x4', {
+    name: '4-digit LED display', cat: 'Logic', prefix: 'DS', labelTop: true,
+    pins: [...SEGS.map((s, i) => ({ x: -6, y: -6 + 2 * i, name: s })), ...[0, 1, 2, 3].map((d) => ({ x: -2 + 4 * d, y: 9, name: 'D' + (d + 1) }))],
+    box: { x1: -6, y1: -7, x2: 12, y2: 9 },
+    desc: 'Multiplexed common-cathode display: segment pins a–g are shared by all four digits and each digit has its own cathode D1–D4. Every segment is an LED (forward voltage ≈ 1.8 V), so use a series resistor per segment. A segment lights above 1 mA.',
+    props: [sel('color', 'Colour', 'red', Object.keys(LED_COLORS).map((k) => [k, k[0].toUpperCase() + k.slice(1)]))],
+    noValue: true,
+    draw(g, c) {
+      SEGS.forEach((s, i) => { g.lead(-6, -6 + 2 * i, -4, -6 + 2 * i, i); g.text(s, -3.6, -6 + 2 * i, { size: 0.5, color: g.th.muted, align: 'left' }); });
+      for (let d = 0; d < 4; d++) { g.lead(-2 + 4 * d, 7, -2 + 4 * d, 9, 7 + d); }
+      g.rect(-4, -7, 12, 7, g.th.segBg, 0.3);
+      const col = (LED_COLORS[c.props.color] || LED_COLORS.red)[0];
+      const seen = SEG_SEEN.get(c), now = typeof performance !== 'undefined' ? performance.now() : 0;
+      for (let d = 0; d < 4; d++) {
+        // lit now, or lit during the last 60 ms of real time: a multiplexed display looks steady
+        const lit = (i) => !!(g.st && ((g.st.els[d * 7 + i] && g.st.els[d * 7 + i].i > 1e-3) || (seen && now - seen[d * 7 + i] < 60)));
+        drawDigit(g, -1.7 + 4 * d, -0.6, 2.3, 8.4, lit, col);
+        g.text('D' + (d + 1), -2 + 4 * d, 6.1, { size: 0.45, color: g.th.muted });
+      }
+    },
+    build(c, n, B) {
+      const vf = (LED_COLORS[c.props.color] || LED_COLORS.red)[1];
+      for (let d = 0; d < 4; d++) for (let i = 0; i < 7; i++) B.D(n[i], n[7 + d], { vf, n: 2 });
+    },
+    /** Called after every simulation step: remember when each segment was last lit (real time). */
+    sampleStep(c, els, now) {
+      let seen = SEG_SEEN.get(c);
+      if (!seen) SEG_SEEN.set(c, (seen = new Float64Array(28).fill(-1e9)));
+      for (let k = 0; k < 28; k++) if (els[k] && els[k].i > 1e-3) seen[k] = now;
+    },
+    measure(c, st) {
+      const shown = [0, 1, 2, 3].map((d) => EL.segDigit(SEGS.map((_, i) => st.els[d * 7 + i] && st.els[d * 7 + i].i > 1e-3)));
+      return { rows: [['Shows', shown.map((x) => (x === ' ' ? '·' : x)).join(' ')]] };
+    },
+  });
+
+  reg('bcdsw', {
+    name: 'BCD thumbwheel switch', cat: 'Switches', prefix: 'S',
+    pins: [{ x: -4, y: 0, name: 'C' }, { x: 4, y: -3, name: '1' }, { x: 4, y: -1, name: '2' }, { x: 4, y: 1, name: '4' }, { x: 4, y: 3, name: '8' }],
+    box: { x1: -4, y1: -4, x2: 4, y2: 4 },
+    desc: 'Set a digit 0–9 (click the wheel to step it, or use the inspector). The common pin C is connected to the outputs whose weights (1, 2, 4, 8) add up to the digit – the BCD code. Add pull-down resistors so the open outputs read as 0.',
+    props: [num('value', 'Digit', 0, '', { min: 0, max: 9, slider: [0, 9, 1] })],
+    value: (c) => String(c.props.value | 0),
+    click(c) { c.props.value = ((c.props.value | 0) + 1) % 10; return true; },
+    draw(g, c) {
+      const v = U.clamp(c.props.value | 0, 0, 9);
+      g.lead(-4, 0, -2.4, 0, 0);
+      ['1', '2', '4', '8'].forEach((w, k) => { g.lead(2.4, -3 + 2 * k, 4, -3 + 2 * k, k + 1); g.text(w, 1.9, -3 + 2 * k, { size: 0.5, color: g.th.muted }); });
+      g.rect(-2.4, -3.8, 2.4, 3.8, 'bg', 0.3);
+      g.rect(-1.6, -1.5, 1, 1.5, g.th.segBg, 0.2);
+      g.text(String(v), -0.3, 0.05, { size: 2, weight: 650, mono: true, color: '#f8fafc' });
+      g.text('▲', -0.3, -2.5, { size: 0.6, color: g.th.muted });
+      g.text('C', -1.9, -0.8, { size: 0.45, color: g.th.muted });
+    },
+    build(c, n, B) {
+      const v = U.clamp(c.props.value | 0, 0, 9);
+      for (let k = 0; k < 4; k++) if ((v >> k) & 1) B.R(n[0], n[k + 1], 1e-3);
+    },
+    measure(c) { const v = U.clamp(c.props.value | 0, 0, 9); return { rows: [['Digit', String(v)], ['BCD (8 4 2 1)', [3, 2, 1, 0].map((k) => (v >> k) & 1).join(' ')]] }; },
   });
 
   /* ================= Integrated circuits ================= */

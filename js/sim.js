@@ -372,7 +372,10 @@
       const vd = S.v(np) - S.v(nn);
       const mid = (hi + lo) / 2, h = Math.max((hi - lo) / 2, 1e-6);
       const th = Math.tanh((this.A * vd) / h);
-      const vo = mid + h * th, g = this.A * (1 - th * th);
+      // + 1: deep in saturation tanh' underflows to 0 and Newton, started far from the solution
+      // (e.g. after nets merged on a rewire), would flip between the rails forever. A small slope
+      // keeps a direction; at convergence the linearisation is exact, so the result is unchanged.
+      const vo = mid + h * th, g = this.A * (1 - th * th) + 1;
       S.nodeBr(out, k, 1);
       S.brRow(k, out, 1);
       S.brRow(k, np, -g);

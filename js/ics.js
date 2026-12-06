@@ -198,6 +198,52 @@
         },
       });
     },
+    lm317(n, P, B) {
+      // Keeps OUT 1.25 V above ADJ (an op-amp follower on an internal reference), drop-out 1.7 V.
+      // The load current is drawn from IN; 50 µA flows out of ADJ.
+      const ref = B.node();
+      B.V(ref, n[P.ADJ], 1.25);
+      const oa = B.OA(ref, n[P.OUT], n[P.OUT], { rails: [n[P.IN], 0], drop: [1.7, 0], gain: 1e5 });
+      B.I(0, n[P.ADJ], 50e-6);
+      B.R(n[P.ADJ], n[P.OUT], 1e8); // keeps an unconnected ADJ defined
+      B.behav([n[P.IN]], { outputs: [], logic() {}, stamp(S) { S.cur(n[P.IN], 0, Math.max(0, -oa.i) + 2e-3); } });
+    },
+    uln2003(n, P, B) {
+      // Seven Darlington switches: input above ~1.4 V pulls output C to E (V_CE(sat) ≈ 0.9 V).
+      const ch = [1, 2, 3, 4, 5, 6, 7];
+      for (const k of ch) B.R(n[P[k + 'B']], n[P.E], 1e4);
+      B.behav(n, {
+        gnd: P.E, outputs: [],
+        init: () => ({ on: ch.map(() => 0) }),
+        logic(c) { ch.forEach((k, i) => { c.state.on[i] = c.v(P[k + 'B']) > 1.4 ? 1 : 0; }); },
+        stamp(S, self) {
+          ch.forEach((k, i) => {
+            const a = n[P[k + 'C']], e = n[P.E];
+            if (self.state.on[i]) { S.cond(a, e, 1 / 4); S.cur(e, a, 0.9 / 4); } else S.cond(a, e, 1e-9);
+          });
+        },
+      });
+    },
+    tlc7524(n, P, B) {
+      // Voltage-mode R-2R ladder (as in the lab): reference on OUT1, output V(OUT1)·code/256 on REF
+      // with the ladder's 10 kΩ source resistance. ~CS = ~WR = 0 makes the input latch transparent.
+      const db = range(0, 7).map((k) => P['DB' + k]), R = 1e4;
+      B.behav(n, {
+        vcc: P.VDD, gnd: P.GND, outputs: [],
+        init: () => ({ code: 0, vo: 0 }),
+        logic(c) {
+          const s = c.state;
+          if (!c.bit(P['~CS']) && !c.bit(P['~WR'])) s.code = db.reduce((a, p, i) => a | (c.bit(p) << i), 0);
+          s.vo = c.v(P.OUT1) * s.code / 256;
+        },
+        stamp(S, self) {
+          const g = n[P.GND];
+          S.cond(n[P.OUT1], g, 1 / R);
+          S.cond(n[P.REF], g, 1 / R);
+          S.cur(g, n[P.REF], self.state.vo / R);
+        },
+      });
+    },
     cd4511(n, P, B) {
       const segs = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((s) => P[s]);
       B.behav(n, {
@@ -255,6 +301,16 @@
     { id: 'LM393', name: 'LM393', title: 'Dual comparator (open collector)', cat: AN, layout: 'dip',
       desc: 'Output sinks current to GND when IN− > IN+, otherwise it is open. Needs a pull-up resistor on each output.',
       pins: ['OUT1', 'IN1-', 'IN1+', 'GND', 'IN2+', 'IN2-', 'OUT2', 'VCC'], model: { kind: 'builtin', fn: 'lm393' } },
+    { id: 'LM317', name: 'LM317', title: 'Adjustable voltage regulator', cat: AN, layout: 'func', w: 6,
+      desc: 'Keeps OUT 1.25 V above ADJ: with ADJ grounded OUT = 1.25 V; with R1 from OUT to ADJ and R2 from ADJ to ground, OUT = 1.25 V·(1 + R2/R1) + 50 µA·R2. Needs IN at least 1.7 V above OUT. Pins: 1 ADJ, 2 OUT, 3 IN.',
+      pins: [F('IN', 3, 'L'), F('OUT', 2, 'R'), F('ADJ', 1, 'B')], model: { kind: 'builtin', fn: 'lm317' } },
+    { id: 'ULN2003', name: 'ULN2003A', title: 'Seven Darlington drivers (current sinks)', cat: AN, layout: 'dip',
+      desc: 'Input nB high (> 1.4 V) switches output nC to E (ground) – it can sink up to 500 mA, e.g. the common cathode of a display digit. A low input leaves nC open.',
+      pins: ['1B', '2B', '3B', '4B', '5B', '6B', '7B', 'E', 'COM', '7C', '6C', '5C', '4C', '3C', '2C', '1C'], model: { kind: 'builtin', fn: 'uln2003' } },
+    { id: 'TLC7524', name: 'TLC7524', title: '8-bit D/A converter (R-2R ladder)', cat: AN, layout: 'func', w: 8,
+      desc: 'Wired in voltage mode as in the lab: reference voltage on OUT1, analog output V(OUT1)·code/256 on REF (10 kΩ source resistance). DB0 is the LSB. With ~CS and ~WR low the inputs pass straight through.',
+      pins: F2({ L: [...range(0, 7).map((k) => ['DB' + k, 11 - k]), ['~CS', 12], ['~WR', 13]], R: [['OUT1', 1], ['OUT2', 2], ['REF', 15], ['RFB', 16]], T: [['VDD', 14]], B: [['GND', 3]] }),
+      model: { kind: 'builtin', fn: 'tlc7524' } },
     { id: '7805', name: 'LM7805', title: '+5 V voltage regulator', cat: AN, layout: 'func', w: 6,
       desc: 'Linear regulator: OUT = 5 V when IN ≥ 7 V (2 V drop-out). Output resistance 50 mΩ.',
       pins: [F('IN', 1, 'L'), F('OUT', 3, 'R'), F('GND', 2, 'B')], model: { kind: 'builtin', fn: 'reg7805' } },
@@ -388,6 +444,26 @@
         return o;
       }) },
 
+    { id: '74574', name: '74HC574', title: 'Octal D flip-flop (latch register), 3-state', cat: FF, layout: 'dip',
+      desc: 'On a rising CLK edge Q0–Q7 take the values of D0–D7 and hold them. ~OE = 1 makes the outputs high-impedance.',
+      pins: ['~OE', 'D0', 'D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'GND', 'CLK', 'Q7', 'Q6', 'Q5', 'Q4', 'Q3', 'Q2', 'Q1', 'Q0', 'VCC'],
+      model: J(range(0, 7).map((k) => 'Q' + k), (I, s) => {
+        if (I.r('CLK')) s.q = num(I, range(0, 7).map((k) => 'D' + k));
+        const o = put({}, range(0, 7).map((k) => 'Q' + k), s.q || 0);
+        if (I('~OE')) for (const k in o) o[k] = null;
+        return o;
+      }) },
+    { id: '74670', name: '74HC670', title: '4 × 4 register file (3-state)', cat: FF, layout: 'func', w: 8, pullup: ['~GW'],
+      desc: 'Four 4-bit words. While ~GW is low, D0–D3 are written to the word at write address WB WA. While ~GR is low, Q0–Q3 show the word at read address RB RA (otherwise high-impedance). Read and write are independent. At power-up the memory holds random values.',
+      pins: F2({ L: [['D0', 15], ['D1', 1], ['D2', 2], ['D3', 3], ['WA', 14], ['WB', 13], ['~GW', 12], ['RA', 5], ['RB', 4], ['~GR', 11]], R: [['Q0', 10], ['Q1', 9], ['Q2', 7], ['Q3', 6]], ...PWR }),
+      model: J(['Q0', 'Q1', 'Q2', 'Q3'], (I, s) => {
+        if (!s.m) s.m = [0xf, 0xa, 0xe, 0xc]; // "random" start-up contents (blank on a BCD display)
+        if (!I('~GW')) s.m[num(I, ['WA', 'WB'])] = num(I, ['D0', 'D1', 'D2', 'D3']);
+        const o = put({}, ['Q0', 'Q1', 'Q2', 'Q3'], s.m[num(I, ['RA', 'RB'])]);
+        if (I('~GR')) for (const k in o) o[k] = null;
+        return o;
+      }) },
+
     /* ---- 74xx decoders, multiplexers & arithmetic ---- */
     { id: '74138', name: '74HC138', title: '3-to-8 line decoder', cat: MSI, layout: 'func', w: 8, pullup: ['G1'],
       desc: 'Output ~Yn goes low for input CBA = n when G1 = 1 and ~G2A = ~G2B = 0.',
@@ -479,6 +555,27 @@
         s.c = c;
         const o = { CO: c < 5 ? 1 : 0 };
         for (let k = 0; k < 10; k++) o[`Q${k}`] = c === k ? 1 : 0;
+        return o;
+      }) },
+    { id: '4029', name: 'CD4029', title: 'Presettable up/down counter (binary or decade)', cat: CM, layout: 'func', w: 8,
+      desc: 'Counts on a rising CLK edge while ~CI (carry in) is low: up when U/D = 1, down when 0; binary (0–15) when B/D = 1, decade (0–9) when 0. PE = 1 loads J1–J4. ~CO goes low at the last count (15/9 up, 0 down) while ~CI is low – connect it to ~CI of the next counter to cascade.',
+      pins: F2({ L: [['CLK', 15], ['~CI', 5], ['PE', 1], ['U/D', 10], ['B/D', 9], ['J1', 4], ['J2', 12], ['J3', 13], ['J4', 3]], R: [['Q1', 6], ['Q2', 11], ['Q3', 14], ['Q4', 2], ['~CO', 7]], T: [['VDD', 16]], B: [['VSS', 8]] }),
+      model: J(['Q1', 'Q2', 'Q3', 'Q4', '~CO'], (I, s) => {
+        const mod = I('B/D') ? 16 : 10, up = I('U/D');
+        let c = (s.c || 0) % mod;
+        if (I('PE')) c = num(I, ['J1', 'J2', 'J3', 'J4']) % 16;
+        else if (I.r('CLK') && !I('~CI')) c = up ? (c + 1) % mod : (c + mod - 1) % mod;
+        s.c = c;
+        const o = put({}, ['Q1', 'Q2', 'Q3', 'Q4'], c);
+        o['~CO'] = !I('~CI') && c === (up ? mod - 1 : 0) ? 0 : 1;
+        return o;
+      }) },
+    { id: '4555', name: 'CD4555', title: 'Dual 1-of-4 decoder (active-high outputs)', cat: CM, layout: 'func', w: 8,
+      desc: 'Each half: output nQk is high for input BA = k while ~nE is low; all outputs low while ~nE is high.',
+      pins: F2({ L: [['~1E', 1], ['1A', 2], ['1B', 3], ['~2E', 15], ['2A', 14], ['2B', 13]], R: [['1Q0', 4], ['1Q1', 5], ['1Q2', 6], ['1Q3', 7], ['2Q0', 12], ['2Q1', 11], ['2Q2', 10], ['2Q3', 9]], T: [['VDD', 16]], B: [['VSS', 8]] }),
+      model: J(['1Q0', '1Q1', '1Q2', '1Q3', '2Q0', '2Q1', '2Q2', '2Q3'], (I) => {
+        const o = {};
+        for (const h of [1, 2]) { const v = num(I, [h + 'A', h + 'B']), en = !I(`~${h}E`); for (let k = 0; k < 4; k++) o[`${h}Q${k}`] = en && v === k ? 1 : 0; }
         return o;
       }) },
     { id: '4511', name: 'CD4511', title: 'BCD to 7-segment decoder', cat: CM, layout: 'func', w: 8, pullup: ['~LT', '~BI'],

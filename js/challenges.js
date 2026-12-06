@@ -20,8 +20,11 @@
 
   const pinIndex = (c, pin) => {
     if (typeof pin === 'number') return pin;
+    // exact name first: the 4511 has both A (input) and a (segment output)
+    const ps = C.absPins(c), exact = ps.findIndex((p) => p.name === pin);
+    if (exact >= 0) return exact;
     const want = normPin(pin);
-    return C.absPins(c).findIndex((p) => normPin(p.name) === want);
+    return ps.findIndex((p) => normPin(p.name) === want);
   };
 
   function kit(doc, net, eng) {
@@ -148,11 +151,17 @@
     const clear = () => { doc.comps.length = 0; doc.wires.length = 0; n = 0; };
     return { c, w, get, clear, doc };
   }
+  /** The circuit a challenge starts from: empty, or ch.start(c, w) (e.g. the previous lab's circuit). */
+  function startDoc(ch) {
+    const doc = { comps: [], wires: [], settings: Object.assign(C.defaultSettings(), ch.settings || {}) };
+    if (ch.start) { const H = builder(doc); ch.start(H.c, H.w, H); }
+    return doc;
+  }
   /** Build a challenge's reference solution, optionally with every step's act applied (final state). */
   function solutionDoc(ch, withActs) {
     const doc = { comps: [], wires: [], settings: Object.assign(C.defaultSettings(), ch.settings || {}) };
     const H = builder(doc);
-    ch.solution(H.c, H.w);
+    ch.solution(H.c, H.w, H);
     if (withActs) for (const s of ch.steps) for (const a of [].concat(s.act || [])) a(H);
     return doc;
   }
@@ -2133,11 +2142,12 @@
     start(ch) {
       if (this.active && this.active.ch === ch && !this.active.finished) { this.active.min = false; this.render(); this._save(); return; }
       const go = () => {
-        this.app.loadDoc({ comps: [], wires: [], settings: Object.assign(C.defaultSettings(), ch.settings || {}) }, ch.title, true);
+        this.app.loadDoc(startDoc(ch), ch.title, true);
         this._activate(ch, 0, [], false);
         this._save();
       };
-      if (this.app.doc.comps.length) this.app.ui.confirm(`Start “${ch.title}”?`, 'The challenge starts with an empty canvas, so the current circuit will be cleared. Save it first if you want to keep it.', 'Discard & start', go);
+      const from = ch.start ? 'a prepared circuit' : 'an empty canvas';
+      if (this.app.doc.comps.length) this.app.ui.confirm(`Start “${ch.title}”?`, `The challenge starts with ${from}, so the current circuit will be cleared. Save it first if you want to keep it.`, 'Discard & start', go);
       else go();
     }
     _activate(ch, step, done, min) {
@@ -2321,5 +2331,8 @@
   EL.Challenges = Challenges;
   EL.challengeKit = kit;
   EL.challengeSolution = solutionDoc;
+  EL.challengeStart = startDoc;
+  EL.challengeThemes = THEMES;
+  EL.challengeLevels = LEVELS;
   EL.challengeBuilder = builder;
 })(globalThis.EL = globalThis.EL || {});

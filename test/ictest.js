@@ -74,6 +74,9 @@ const Q = ['QA', 'QB', 'QC', 'QD'];
 { const h = harness('4011'); h.set({ '1A': 1, '1B': 1 }); check('4011 NAND (VDD/VSS)', h.get('1Y') === 0 && h.get('2Y') === 1); }
 { const h = harness('7414'); check('7414 Schmitt inverter', h.get('1Y') === 1); }
 { const h = harness('7474', {}, [], ['1Q', '~1Q', '2Q', '~2Q']); h.set({ '1D': 1 }); h.pulse('1CLK'); check('7474 with pulled-up PRE/CLR', h.get('1Q') === 1); }
+{ const h = harness('4555'); h.set({ '1A': 1, '1B': 1, '~2E': 1 }); const q = ['1Q0', '1Q1', '1Q2', '1Q3'].map((p) => h.get(p)).join(''); check('4555 1-of-4 decoder (BA = 11), ~2E disables', q === '0001' && h.get('2Q0') === 0, q); }
+{ const h = harness('74574'); h.set({ D0: 1, D3: 1, D7: 1 }); const before = h.bus(['Q0', 'Q1', 'Q2', 'Q3', 'Q4', 'Q5', 'Q6', 'Q7']); h.pulse('CLK'); h.set({ D0: 0 });
+  check('74574 latches on the rising edge', before !== 0x89 && h.bus(['Q0', 'Q1', 'Q2', 'Q3', 'Q4', 'Q5', 'Q6', 'Q7']) === 0x89, h.bus(['Q0', 'Q1', 'Q2', 'Q3', 'Q4', 'Q5', 'Q6', 'Q7']).toString(16)); h.set({ '~OE': 1 }); check('74574 ~OE high-Z', h.hiZ('Q0')); }
 { const h = harness('LM393', { 'IN1+': 2, 'IN1-': 3, 'IN2+': 3, 'IN2-': 2 }); check('LM393 sinks when IN− > IN+', h.v('OUT1') < 0.1, 'OUT1=' + h.v('OUT1').toFixed(3)); }
 { // 7805: 12 V in, 100 Ω load
   const def = EL.ics.get('7805'), g = EL.ics.geom(def), at = (n) => g.pins.find((p) => p.name === n);
