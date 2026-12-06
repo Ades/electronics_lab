@@ -303,6 +303,21 @@
         r.addEventListener('change', () => app.commit());
         f.append(r);
       }
+      if (p.adjust) {
+        // auto-ranging knob (a lab supply): full scale is a 1-2-5 value at least twice the setting
+        // (p.adjust = smallest full scale); the range follows when you let go or type a value
+        const r = h('input', { type: 'range', class: 'range' });
+        const nice = (x) => { const e = 10 ** Math.floor(Math.log10(x)), m = x / e; return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * e; };
+        const span = () => {
+          const v = c.props[p.key], R = nice(Math.max(Math.abs(v) * 2, p.adjust));
+          r.min = v < 0 ? -R : 0; r.max = v < 0 ? 0 : R; r.step = R / 1000; r.value = v;
+        };
+        span();
+        r.addEventListener('input', () => { const v = +(+r.value).toPrecision(4); c.props[p.key] = v; inp.value = fmtInput(v); app.interactChanged(); });
+        r.addEventListener('change', () => { span(); app.commit(); });
+        inp.addEventListener('change', span);
+        f.append(r);
+      }
       if (p.logSlider) {
         const [a, b] = p.logSlider, span = Math.log(b / a);
         const pos = (v) => Math.round(U.clamp(Math.log(Math.max(v, a) / a) / span, 0, 1) * 1000);

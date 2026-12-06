@@ -2062,7 +2062,7 @@
   }
 
   /* ================= runner (panel UI) ================= */
-  const LS_ACTIVE = 'elab.chal.active', LS_DONE = 'elab.chal.done';
+  const LS_ACTIVE = 'elab.chal.active', LS_DONE = 'elab.chal.done', LS_CLOSED = 'elab.chal.closed';
   const lvlClass = (l) => 'lvl-' + LEVELS.indexOf(l);
 
   class Challenges {
@@ -2081,6 +2081,11 @@
     }
 
     /* ---------- persistence ---------- */
+    get closedThemes() {
+      if (!this._closed) { try { this._closed = new Set(JSON.parse(localStorage.getItem(LS_CLOSED) || '[]')); } catch (e) { this._closed = new Set(); } }
+      return this._closed;
+    }
+    _saveClosed() { try { localStorage.setItem(LS_CLOSED, JSON.stringify([...this.closedThemes])); } catch (e) { /* private mode */ } }
     _save() {
       try {
         if (!this.active) localStorage.removeItem(LS_ACTIVE);
@@ -2115,10 +2120,17 @@
           const all = EL.challengeList.filter((c) => c.theme === th.id), list = all.filter((c) => !level || c.level === level);
           if (!list.length) continue;
           const done = all.filter((c) => this.doneSet.has(c.id)).length;
-          sections.append(h('div', { class: 'chal-theme' },
+          // the header opens / closes its section; closed sections are remembered between visits
+          const shut = this.closedThemes.has(th.id);
+          sections.append(h('button', {
+            class: 'chal-theme' + (shut ? ' closed' : ''), 'aria-expanded': String(!shut), title: shut ? 'Show challenges' : 'Hide challenges',
+            onclick: () => { if (shut) this.closedThemes.delete(th.id); else this.closedThemes.add(th.id); this._saveClosed(); draw(); },
+          },
+            h('span', { class: 'chal-theme-chev', html: EL.icon('chevron') }),
             icon(th.icon),
             h('div', { class: 'chal-theme-txt' }, h('div', { class: 'chal-theme-title' }, th.title), h('div', { class: 'chal-theme-desc' }, th.desc)),
             h('span', { class: 'chal-theme-prog' + (done === all.length ? ' all' : '') }, `${done}/${all.length}`)));
+          if (shut) continue;
           const grid = h('div', { class: 'chal-grid' });
           for (const ch of list) {
             const num = all.indexOf(ch) + 1;

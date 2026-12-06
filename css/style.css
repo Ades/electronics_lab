@@ -549,7 +549,13 @@ textarea.code:focus { border-color: var(--accent); }
 .chal-filter.on.lvl-0 { background: #16a34a; border-color: #16a34a; }
 .chal-filter.on.lvl-1 { background: #d97706; border-color: #d97706; }
 .chal-filter.on.lvl-2 { background: #e11d48; border-color: #e11d48; }
-.chal-theme { display: flex; align-items: center; gap: 10px; margin: 18px 0 8px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+.chal-theme { display: flex; align-items: center; gap: 10px; width: 100%; margin: 18px 0 8px; padding: 0 0 6px; border: 0; border-bottom: 1px solid var(--border); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.chal-theme:hover .chal-theme-title { color: var(--accent); }
+.chal-theme:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.chal-theme-chev { flex: none; display: inline-flex; color: var(--muted); transition: transform 0.15s; }
+.chal-theme-chev svg { width: 16px; height: 16px; }
+.chal-theme.closed .chal-theme-chev { transform: rotate(-90deg); }
+.chal-theme.closed { margin-bottom: 0; }
 .chal-theme-ico { width: 34px; height: 26px; flex: none; }
 .chal-theme-txt { flex: 1; min-width: 0; }
 .chal-theme-title { font-weight: 700; font-size: 14px; }

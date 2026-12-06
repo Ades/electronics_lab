@@ -43,7 +43,7 @@
     name: 'Supply rail', cat: 'Sources', prefix: 'VS', noLabel: true,
     desc: 'Voltage relative to ground at a single point (like a lab power supply rail).',
     pins: [{ x: 0, y: 0, name: '+' }], box: { x1: -1.2, y1: -2.3, x2: 1.2, y2: 0 },
-    props: [num('V', 'Voltage', 5, 'V')],
+    props: [num('V', 'Voltage', 5, 'V', { adjust: 10 })],
     draw(g, c) {
       g.lead(0, 0, 0, -1.1, 0);
       g.width(1.6); g.line(-0.8, -1.1, 0.8, -1.1); g.width(1);
@@ -55,7 +55,7 @@
 
   reg('vdc', {
     name: 'DC voltage source', cat: 'Sources', prefix: 'V', pins: VERT, box: BOXV,
-    props: [num('V', 'Voltage', 5, 'V')],
+    props: [num('V', 'Voltage', 5, 'V', { adjust: 10 })],
     value: (c) => U.fmt(c.props.V, 'V'),
     draw(g) {
       g.lead(0, -2, 0, -1, 0); g.lead(0, 1, 0, 2, 1);
@@ -124,7 +124,7 @@
     name: 'DC current source', cat: 'Sources', prefix: 'I',
     pins: [{ x: 0, y: -2, name: 'out' }, { x: 0, y: 2, name: 'in' }], box: { x1: -1.1, y1: -2, x2: 1.9, y2: 2 },
     desc: 'Drives the set current out of the top terminal (arrow direction).',
-    props: [num('I', 'Current', 0.01, 'A')],
+    props: [num('I', 'Current', 0.01, 'A', { adjust: 0.02 })],
     value: (c) => U.fmt(c.props.I, 'A'),
     draw(g) {
       g.lead(0, -2, 0, -1, 0); g.lead(0, 1, 0, 2, 1);
