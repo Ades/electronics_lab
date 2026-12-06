@@ -231,7 +231,7 @@
       customICs: [...usedCustomICs(doc.comps).values()],
     };
   }
-  function defaultSettings() { return { speed: 0.01, dt: 'auto', method: 'trap', tdiv: 1e-3, scopeMode: 'roll', scopeDisplay: 'analog', digTh: 2.5, digBus: true }; }
+  function defaultSettings() { return { speed: 0.01, dt: 'auto', method: 'trap', tdiv: 1e-3, vdiv: 'auto', scopeMode: 'roll', scopeDisplay: 'analog', digTh: 2.5, digBus: true }; }
   function deserialize(o) {
     if (!o || !Array.isArray(o.comps)) throw new Error('Not an Electronics Lab circuit file');
     for (const d of o.customICs || []) if (!EL.ics.custom.has(d.id)) EL.ics.register(d);

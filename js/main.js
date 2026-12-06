@@ -111,7 +111,6 @@
       this.sim.debt = 0;
       this.scope.clear();
       this.scope.colorOf.clear();
-      this.scope.state = null;
       this.rebuild();
       this.sim.running = true;
       this.table.nextT = 0;
@@ -382,6 +381,8 @@
       $('#speedLabel').textContent = U.fmt(s.speed, 's') + '/s';
       $('#scopeTdiv').value = String(s.tdiv);
       if ($('#scopeTdiv').value !== String(s.tdiv)) { s.tdiv = 1e-3; $('#scopeTdiv').value = String(s.tdiv); }
+      $('#scopeVdiv').value = String(s.vdiv ?? 'auto');
+      if ($('#scopeVdiv').value !== String(s.vdiv ?? 'auto')) { s.vdiv = 'auto'; $('#scopeVdiv').value = 'auto'; }
       document.querySelectorAll('#scopeMode button').forEach((b) => b.classList.toggle('on', b.dataset.mode === s.scopeMode));
       document.querySelectorAll('#scopeDisplay button').forEach((b) => b.classList.toggle('on', b.dataset.disp === s.scopeDisplay));
       $('#scope').classList.toggle('digital', s.scopeDisplay === 'digital');
@@ -452,6 +453,9 @@
       const td = $('#scopeTdiv');
       td.innerHTML = EL.Scope.TDIVS.map((v) => `<option value="${v}">${U.fmt(v, 's')}/div</option>`).join('');
       td.addEventListener('change', () => { this.doc.settings.tdiv = +td.value; this.scope.clear(); this.saveLocal(); });
+      const vd = $('#scopeVdiv');
+      vd.innerHTML = '<option value="auto">Auto V/div</option>' + EL.Scope.VDIVS.map((v) => `<option value="${v}">${U.fmt(v, 'V')}/div</option>`).join('');
+      vd.addEventListener('change', () => { this.doc.settings.vdiv = vd.value === 'auto' ? 'auto' : +vd.value; this.scope.applyVdiv(); this.saveLocal(); });
       document.querySelectorAll('#scopeMode button').forEach((b) => b.addEventListener('click', () => {
         this.doc.settings.scopeMode = b.dataset.mode;
         this._syncControls();
@@ -482,7 +486,8 @@
         const st = t && win && this.scope._stats(t, win);
         const target = st && st.f ? 2 / st.f / 10 : this.doc.settings.speed * 0.5;
         this.doc.settings.tdiv = EL.Scope.TDIVS.reduce((a, b) => (Math.abs(Math.log(b / target)) < Math.abs(Math.log(a / target)) ? b : a));
-        this.scope.traces.forEach((x) => { x.vdiv = null; x.center = null; });
+        this.doc.settings.vdiv = 'auto';
+        this.scope.resetVertical();
         this._syncControls();
         this.scope.clear();
       });

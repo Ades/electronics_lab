@@ -219,6 +219,7 @@ kbd {
 .scope.collapsed .scope-body, .scope.collapsed .table-body { display: none !important; }
 .scope.collapsed .scope-ctrls { display: none !important; }
 .scope:not(.digital) .dig-only { display: none; }
+.scope.digital .ana-only { display: none; }
 .inp.th-inp { width: 58px; flex: none; }
 .switch.sm { width: 28px; height: 16px; }
 .switch.sm::after { width: 12px; height: 12px; }

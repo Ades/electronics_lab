@@ -80,10 +80,63 @@
     }
 
     /* ---------- editing operations ---------- */
+    /**
+     * Orthogonal route from (x1,y1) to (x2,y2). The preferred L-shape follows the user's first
+     * drag direction, but a route that would run over another pin (which connects it, e.g. the far
+     * end of the target component) or under a component body is replaced by one that reaches the
+     * target from outside – so the wire lands on the closest connector and stays visible.
+     */
     route(x1, y1, x2, y2) {
-      if (x1 === x2 || y1 === y2) return [[x1, y1, x2, y2]];
+      const straight = x1 === x2 || y1 === y2;
       const hFirst = this.drag && this.drag.hFirst != null ? this.drag.hFirst : Math.abs(x2 - x1) >= Math.abs(y2 - y1);
-      return hFirst ? [[x1, y1, x2, y1], [x2, y1, x2, y2]] : [[x1, y1, x1, y2], [x1, y2, x2, y2]];
+      const L = (h) => (h ? [[x1, y1, x2, y1], [x2, y1, x2, y2]] : [[x1, y1, x1, y2], [x1, y2, x2, y2]]);
+      const first = straight ? [[x1, y1, x2, y2]] : L(hFirst);
+      const cost = this._routeCost(x1, y1, x2, y2);
+      let best = first, bestP = cost(first);
+      if (!bestP) return first;
+      const cands = straight ? [] : [L(!hFirst)];
+      // three-segment detours around the obstacle (a U when the ends are aligned)
+      const dx = x2 > x1 ? 1 : -1, dy = y2 > y1 ? 1 : -1;
+      for (let k = 1; k <= 4; k++) {
+        for (const mx of [x2 + k * dx, x1 - k * dx, x2 - k * dx, x1 + k * dx]) cands.push([[x1, y1, mx, y1], [mx, y1, mx, y2], [mx, y2, x2, y2]]);
+        for (const my of [y2 + k * dy, y1 - k * dy, y2 - k * dy, y1 + k * dy]) cands.push([[x1, y1, x1, my], [x1, my, x2, my], [x2, my, x2, y2]]);
+      }
+      const len = (r) => r.reduce((a, s) => a + Math.abs(s[2] - s[0]) + Math.abs(s[3] - s[1]), 0);
+      let bestL = len(best);
+      for (const r of cands) {
+        const segs = r.filter((s) => s[0] !== s[2] || s[1] !== s[3]);
+        const pen = cost(segs);
+        if (pen < bestP || (pen === bestP && len(segs) < bestL)) { best = segs; bestP = pen; bestL = len(segs); }
+      }
+      return best;
+    }
+    /** Returns a scorer for candidate routes between two points: 10 per foreign pin touched, 3 per component body crossed. */
+    _routeCost(x1, y1, x2, y2) {
+      const doc = this.app.doc, pins = [], bodies = [];
+      const isEnd = (x, y) => (x === x1 && y === y1) || (x === x2 && y === y2);
+      for (const c of doc.comps) {
+        const ps = C.absPins(c);
+        if (!ps.length) continue;
+        for (const p of ps) if (!isEnd(p.x, p.y)) pins.push(p);
+        bodies.push(C.worldBox(c));
+      }
+      const inside = (b, x, y) => x > b.x1 + 1e-6 && x < b.x2 - 1e-6 && y > b.y1 + 1e-6 && y < b.y2 - 1e-6;
+      return (segs) => {
+        let pen = 0;
+        for (const [ax, ay, bx, by] of segs) {
+          const minx = Math.min(ax, bx), maxx = Math.max(ax, bx), miny = Math.min(ay, by), maxy = Math.max(ay, by);
+          for (const p of pins) if (p.x >= minx && p.x <= maxx && p.y >= miny && p.y <= maxy) pen += 10;
+          for (const b of bodies) {
+            // does the axis-aligned segment pass through the body's interior?
+            if (ay === by ? ay > b.y1 + 1e-6 && ay < b.y2 - 1e-6 && Math.min(maxx, b.x2) - Math.max(minx, b.x1) > 1e-6
+                          : ax > b.x1 + 1e-6 && ax < b.x2 - 1e-6 && Math.min(maxy, b.y2) - Math.max(miny, b.y1) > 1e-6) {
+              // a pin sitting inside its own body (e.g. a probe tip) may be reached through it
+              if (!(isEnd(ax, ay) && inside(b, ax, ay)) && !(isEnd(bx, by) && inside(b, bx, by))) pen += 3;
+            }
+          }
+        }
+        return pen;
+      };
     }
     addWires(segs) {
       const doc = this.app.doc, added = [];
@@ -349,7 +402,10 @@
       if (d.kind === 'wire') {
         const m = this.mouse;
         if (d.moved && (m.gx !== d.x || m.gy !== d.y)) {
-          const added = this.addWires(this.route(d.x, d.y, m.gx, m.gy));
+          this.drag = { hFirst: d.hFirst }; // route like the preview did
+          const segs = this.route(d.x, d.y, m.gx, m.gy);
+          this.drag = null;
+          const added = this.addWires(segs);
           if (added.length) this.app.commit();
           if (!this.isConnPoint(m.gx, m.gy, new Set(added))) this.wireStart = { x: m.gx, y: m.gy, hFirst: null };
         } else {

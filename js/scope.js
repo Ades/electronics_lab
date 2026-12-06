@@ -23,8 +23,28 @@
       this.nextT = 0;
       this.hoverX = null;
       this.dirty = true;
-      this.cv.addEventListener('pointermove', (e) => { this.hoverX = e.offsetX; this.dirty = true; });
+      this.zdrag = null; // channel whose zero-level marker is being dragged
+      this.geo = null;   // screen geometry + zero-marker positions from the last draw
+      this.cv.addEventListener('pointerdown', (e) => {
+        const t = this._markerAt(e.offsetX, e.offsetY);
+        if (!t || e.button !== 0) return;
+        e.preventDefault();
+        this.zdrag = t;
+        this.hoverX = null;
+        this.cv.setPointerCapture(e.pointerId);
+        this._dragZero(e.offsetY);
+      });
+      this.cv.addEventListener('pointermove', (e) => {
+        if (this.zdrag) { this._dragZero(e.offsetY); return; }
+        this.cv.style.cursor = this._markerAt(e.offsetX, e.offsetY) ? 'ns-resize' : 'crosshair';
+        this.hoverX = e.offsetX; this.dirty = true;
+      });
+      const end = (e) => { if (!this.zdrag) return; this.zdrag = null; this.dirty = true; this._store(); if (this.cv.hasPointerCapture(e.pointerId)) this.cv.releasePointerCapture(e.pointerId); };
+      this.cv.addEventListener('pointerup', end);
+      this.cv.addEventListener('pointercancel', end);
       this.cv.addEventListener('pointerleave', () => { this.hoverX = null; this.dirty = true; });
+      // double-click a zero marker: back to the default position (auto-centred / mid-screen)
+      this.cv.addEventListener('dblclick', (e) => { const t = this._markerAt(e.offsetX, e.offsetY); if (t) { t.zero = null; t.center = null; this.dirty = true; this._store(); } });
       new ResizeObserver(() => { this.dirty = true; }).observe(this.cv);
     }
     get tdiv() { return this.app.doc.settings.tdiv; }
@@ -60,13 +80,63 @@
           used.add(col);
         }
         t.color = this.colorOf.get(t.id);
-        const prev = this.state && this.state.get(t.id);
-        t.scale = prev ? prev.scale : 'auto';
-        t.visible = prev ? prev.visible : true;
+        // per-channel settings are saved with the circuit (doc.settings.channels, keyed by trace id)
+        const sv = this._saved()[t.id] || {};
+        t.scale = sv.scale != null ? sv.scale : this._defaultScale(t);
+        t.visible = sv.visible !== false;
+        t.zero = sv.zero != null ? sv.zero : null; // zero level in divisions above the centre line; null = automatic
         if (!this.bufs.has(t.id)) this.bufs.set(t.id, new Float32Array(CAP).fill(NaN));
       }
-      this.state = new Map(this.traces.map((t) => [t.id, t]));
+      // forget settings of channels that no longer exist (only once node traces can be resolved)
+      if (net) {
+        const ch = this._saved(), live = new Set(this.traces.map((t) => t.id));
+        for (const id of Object.keys(ch)) if (!live.has(id)) delete ch[id];
+      }
       this.renderList();
+      this.dirty = true;
+    }
+
+    _saved() { const S = this.app.doc.settings; if (!S.channels || typeof S.channels !== 'object') S.channels = {}; return S.channels; }
+    /** Write the channels' non-default settings into the document and autosave. */
+    _store() {
+      const ch = this._saved();
+      for (const t of this.traces) {
+        const o = {};
+        if (t.scale !== this._defaultScale(t)) o.scale = t.scale;
+        if (t.zero != null) o.zero = t.zero;
+        if (!t.visible) o.visible = false;
+        if (Object.keys(o).length) ch[t.id] = o; else delete ch[t.id];
+      }
+      this.app.saveLocal();
+    }
+    /** Toolbar V/div (doc.settings.vdiv) applies to voltage channels; current channels start on Auto. */
+    _defaultScale(t) { const v = this.app.doc.settings.vdiv; return t.unit === 'V' && v != null && v !== 'auto' ? +v : 'auto'; }
+    /** Apply the toolbar V/div to every voltage channel (each channel's own menu can still override it). */
+    applyVdiv() {
+      for (const t of this.traces) if (t.unit === 'V') { t.scale = this._defaultScale(t); t.vdiv = null; t.center = null; }
+      this._store();
+      this.renderList();
+      this.dirty = true;
+    }
+    /** Auto-set: everything back to automatic vertical scale and position. */
+    resetVertical() {
+      for (const t of this.traces) { t.scale = 'auto'; t.zero = null; t.vdiv = null; t.center = null; }
+      this._store();
+      this.renderList();
+      this.dirty = true;
+    }
+    _markerAt(x, y) {
+      const g = this.geo;
+      if (!g || x > g.padL + 14 || x < g.padL - 4) return null;
+      let best = null, bd = 8;
+      for (const m of g.markers) { const d = Math.abs(m.y - y); if (d <= bd) { bd = d; best = m.t; } }
+      return best;
+    }
+    _dragZero(y) {
+      const g = this.geo, t = this.zdrag;
+      if (!g || !t) return;
+      const z = U.clamp((g.padT + g.gh / 2 - y) / g.dy, -DIVY / 2, DIVY / 2);
+      t.zero = Math.round(z * 5) / 5; // snap to the minor ticks (1/5 division)
       this.dirty = true;
     }
 
@@ -115,8 +185,8 @@
           <div class="ch-stats"></div>`;
         const selEl = row.querySelector('.ch-scale');
         selEl.value = String(t.scale);
-        selEl.addEventListener('change', () => { t.scale = selEl.value === 'auto' ? 'auto' : +selEl.value; t.vdiv = null; this.dirty = true; });
-        row.querySelector('.ch-dot').addEventListener('click', () => { t.visible = !t.visible; row.classList.toggle('off', !t.visible); this.dirty = true; });
+        selEl.addEventListener('change', () => { t.scale = selEl.value === 'auto' ? 'auto' : +selEl.value; t.vdiv = null; this.dirty = true; this._store(); });
+        row.querySelector('.ch-dot').addEventListener('click', () => { t.visible = !t.visible; row.classList.toggle('off', !t.visible); this.dirty = true; this._store(); });
         row.querySelector('.ch-x').addEventListener('click', () => this.removeTrace(t));
         t.valEl = row.querySelector('.ch-val');
         t.statsEl = row.querySelector('.ch-stats');
@@ -211,10 +281,21 @@
       return { pp: mx - mn, avg, f };
     }
     _scaleFor(t, win) {
-      if (t.scale !== 'auto') { t.vdiv = t.scale; t.center = 0; return; }
+      // t.center is the value at the screen's centre line; a pinned zero sits t.zero divisions above it
+      const z = t.zero;
+      if (t.scale !== 'auto') { t.vdiv = t.scale; t.center = -(z || 0) * t.vdiv; return; }
       const r = this._range(t, win);
-      if (!r) { t.vdiv = t.vdiv || 1; t.center = t.center || 0; return; }
+      if (!r) { t.vdiv = t.vdiv || 1; t.center = z != null ? -z * t.vdiv : t.center || 0; return; }
       const [mn, mx] = r;
+      if (z != null) {
+        // zero level pinned by the user: pick the V/div that fits the signal around it
+        const room = DIVY / 2 - 0.2;
+        const up = Math.max(mx, 0) / Math.max(room - z, 0.2), dn = Math.max(-mn, 0) / Math.max(room + z, 0.2);
+        const need = U.nice125(Math.max(up, dn, Math.max(Math.abs(mx), Math.abs(mn)) * 0.005, 1e-9));
+        if (!t.vdiv || need > t.vdiv || need < t.vdiv / 2.5) t.vdiv = need;
+        t.center = -z * t.vdiv;
+        return;
+      }
       const span = Math.max(mx - mn, Math.max(Math.abs(mx), Math.abs(mn)) * 0.02, 1e-9);
       const need = U.nice125(span / 6);
       if (!t.vdiv || need > t.vdiv || need < t.vdiv / 2.5) t.vdiv = need;
@@ -321,6 +402,7 @@
       const gw = W - padL - padR, gh = H - padT - padB;
       const dx = gw / DIVX, dy = gh / DIVY;
       const S = this.app.doc.settings, digital = S.scopeDisplay === 'digital';
+      this.geo = { padL, padT, gh, dy, markers: [] };
       // grid
       ctx.strokeStyle = 'rgba(148,163,184,0.16)';
       ctx.lineWidth = 1;
@@ -378,13 +460,23 @@
       ctx.beginPath();
       ctx.rect(padL, padT, gw, gh);
       ctx.clip();
+      this.geo.markers = [];
       for (const t of vis) {
         const b = this.bufs.get(t.id);
         const yOf = (v) => padT + gh / 2 - ((v - t.center) / t.vdiv) * dy;
-        // ground / zero marker
-        const y0 = yOf(0);
+        // zero-level marker (drag to move; kept at the edge, dimmed, when 0 is off-screen)
+        const y0 = yOf(0), my = U.clamp(y0, padT + 5, padT + gh - 5), onScreen = y0 > padT && y0 < padT + gh;
+        this.geo.markers.push({ t, y: my });
         ctx.fillStyle = t.color;
-        if (y0 > padT && y0 < padT + gh) { ctx.beginPath(); ctx.moveTo(padL, y0 - 5); ctx.lineTo(padL + 7, y0); ctx.lineTo(padL, y0 + 5); ctx.fill(); }
+        ctx.globalAlpha = onScreen ? 1 : 0.45;
+        const big = this.zdrag === t ? 2 : 0;
+        ctx.beginPath(); ctx.moveTo(padL, my - 5 - big); ctx.lineTo(padL + 8 + big, my); ctx.lineTo(padL, my + 5 + big); ctx.fill();
+        ctx.globalAlpha = 1;
+        if (this.zdrag === t) {
+          ctx.strokeStyle = t.color; ctx.lineWidth = 1; ctx.setLineDash([4, 4]); ctx.globalAlpha = 0.6;
+          ctx.beginPath(); ctx.moveTo(padL, Math.round(my) + 0.5); ctx.lineTo(padL + gw, Math.round(my) + 0.5); ctx.stroke();
+          ctx.setLineDash([]); ctx.globalAlpha = 1;
+        }
         ctx.strokeStyle = t.color;
         ctx.lineWidth = 1.8;
         ctx.lineJoin = 'round';
@@ -460,5 +552,6 @@
   }
 
   Scope.TDIVS = SCALES.filter((s) => s >= 1e-6 && s <= 5);
+  Scope.VDIVS = SCALES.filter((s) => s >= 1e-3 && s <= 100);
   EL.Scope = Scope;
 })(globalThis.EL = globalThis.EL || {});
