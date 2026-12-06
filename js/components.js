@@ -103,8 +103,9 @@
     desc: 'Sine, square, triangle or sawtooth voltage. Amplitude is the peak value.',
     props: [
       sel('wave', 'Waveform', 'sine', [['sine', 'Sine'], ['square', 'Square'], ['triangle', 'Triangle'], ['sawtooth', 'Sawtooth']]),
-      num('amp', 'Amplitude (peak)', 5, 'V'), num('f', 'Frequency', 1000, 'Hz'), num('offset', 'DC offset', 0, 'V'),
-      num('phase', 'Phase', 0, '°'), num('duty', 'Duty cycle (square)', 50, '%'),
+      num('amp', 'Amplitude (peak)', 5, 'V', { adjust: 10 }), num('f', 'Frequency', 1000, 'Hz', { min: 0, logSlider: [0.1, 1e6] }),
+      num('offset', 'DC offset', 0, 'V', { adjust: 5, sym: true }),
+      num('phase', 'Phase', 0, '°', { slider: [0, 360, 1] }), num('duty', 'Duty cycle (square)', 50, '%', { slider: [1, 99, 1] }),
     ],
     value: (c) => `${U.fmt(c.props.amp, 'V')} ${U.fmt(c.props.f, 'Hz')}` + (c.props.offset ? ` ${signed(c.props.offset, 'V')}` : ''),
     draw(g, c) {

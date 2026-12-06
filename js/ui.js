@@ -301,6 +301,7 @@
         const r = h('input', { type: 'range', min: a, max: b, step: st, value: c.props[p.key], class: 'range' });
         r.addEventListener('input', () => { c.props[p.key] = +r.value; inp.value = fmtInput(+r.value); app.interactChanged(); });
         r.addEventListener('change', () => app.commit());
+        inp.addEventListener('change', () => { r.value = c.props[p.key]; });
         f.append(r);
       }
       if (p.adjust) {
@@ -310,7 +311,8 @@
         const nice = (x) => { const e = 10 ** Math.floor(Math.log10(x)), m = x / e; return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * e; };
         const span = () => {
           const v = c.props[p.key], R = nice(Math.max(Math.abs(v) * 2, p.adjust));
-          r.min = v < 0 ? -R : 0; r.max = v < 0 ? 0 : R; r.step = R / 1000; r.value = v;
+          // p.sym: both signs around zero (e.g. a DC offset)
+          r.min = v < 0 || p.sym ? -R : 0; r.max = v < 0 && !p.sym ? 0 : R; r.step = R / 1000; r.value = v;
         };
         span();
         r.addEventListener('input', () => { const v = +(+r.value).toPrecision(4); c.props[p.key] = v; inp.value = fmtInput(v); app.interactChanged(); });
