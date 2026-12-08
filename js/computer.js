@@ -815,10 +815,15 @@
     for (const lo of cs) for (const h of cs) if (lo !== h && q.n(h, 'ENT') === q.n(lo, 'RCO') && q.n(lo, 'RCO') != null) return { lo, hi: h };
     return cs.length ? { cs } : null;
   }
+  /** Bus registers (X and Y): 4076s whose inputs and outputs are both on the four bus lines. */
+  const busRegs = (q, bus) => ics(q, '4076').filter((u) => same(nodes(q, u, D4), bus) && same(nodes(q, u, R4), bus));
+  /** Bus lines as the PC sees them: the data inputs A–D of the low counter. */
+  const pcBus = (q, p) => nodes(q, p.lo, ['A', 'B', 'C', 'D']);
+  const enabled = (q, u) => !hi(q, q.n(u, 'M')) && !hi(q, q.n(u, 'N'));
   const pcVal = (q, p) => val(q, nodes(q, p.lo, PCL)) | (val(q, nodes(q, p.hi, PCL)) << 4);
   const pcLab = {
-    id: 'cpu6', theme: 'cpu', level: L3, title: 'Lab 3 – The program counter',
-    summary: 'Build the 8-bit program counter of two 74HC161 counters, put one nibble at a time on the 4-bit bus with a 74HC257 multiplexer, and load it from the bus for a jump.',
+    id: 'cpu6', theme: 'cpu', level: L3, title: 'Lab 3–4 – The program counter and the X/Y registers',
+    summary: 'Build the 8-bit program counter of two 74HC161 counters, put one nibble at a time on the 4-bit bus with a 74HC257 multiplexer and load it from the bus. Then add the X and Y registers of lab 4 and execute a jump to an 8-bit address by hand.',
     settings: DIGITAL,
     solution(c, w) {
       const K = kit(c, w);
@@ -841,6 +846,10 @@
       K.pins(nd, { VCC: '5V', GND: 'GND', '1A': 'PCLO', '1B': 'PCLO', '1Y': 'NLO', '2A': 'PCHO', '2B': 'PCHO', '2Y': 'NHO', '3A': 'JMPL', '3B': 'JMPL', '3Y': 'LDL', '4A': 'JMPH', '4B': 'JMPH', '4Y': 'LDH' });
       const an = c('ic', 80, 70, { id: 'and', label: 'U5', props: { ic: '7408' } });
       K.pins(an, { VCC: '5V', GND: 'GND', '1A': 'NLO', '1B': 'NHO', '1Y': 'PCOE', '2A': 'GND', '2B': 'GND', '3A': 'GND', '3B': 'GND', '4A': 'GND', '4B': 'GND' });
+      // lab 4: X and Y registers on the bus; ~XI/~YI load them, ~XO/~YO put them on the bus (active low)
+      K.inp(-60, 36, 'xi', '~XI', true); K.inp(-60, 40, 'xo', '~XO', true); K.inp(-60, 46, 'yi', '~YI', true); K.inp(-60, 50, 'yo', '~YO', true);
+      K.reg(0, 70, 'xreg', 'X', B, B, { G1: '~XI', M: '~XO' });
+      K.reg(40, 70, 'yreg', 'Y', B, B, { G1: '~YI', M: '~YO' });
     },
     steps: [
       {
@@ -923,6 +932,63 @@
           return `Load the ${mem.low ? 'high' : 'low'} nibble from the bus.`;
         },
         ok: 'The PC now holds the address you put on the bus – the next instruction is fetched from there. That is how JMP works; BREQ and BRNEQ do the same, but only when the Z flag says so.',
+      },
+      {
+        title: 'Lab 4, 3 – The X and Y registers',
+        text: 'A jump address has 8 bits, but the RAM is only 4 bits wide: one memory read gives half an address (Task 3.1). Add two [[ic:4076]] registers, <b>X</b> (low nibble) and <b>Y</b> (high nibble), with D1–D4 <i>and</i> Q1–Q4 on the bus. Each gets its own active-low logic inputs: <b>~XI</b> → G1 and <b>~XO</b> → M of X, <b>~YI</b> and <b>~YO</b> likewise for Y (start with all four at 1). G2, N and CLR to ground, CLK on the clock. Load a nibble from the bus switches into X (~XI = 0, clock, ~XI = 1), then another into Y.',
+        hint: 'In the CPU this is what ADDRLOW (RAM OUT, XI) and ADDRHIGH (RAM OUT, YI) do. The PC counts on the same clock here – that does not matter, the jump overwrites it.',
+        act: [closeN(BS, 0b0011), set('xi', 0), ...pulse(), set('xi', 1), closeN(BS, 0b1001), set('yi', 0), ...pulse(), set('yi', 1), closeN(BS, 0)],
+        check(q, mem) {
+          const p = pcPair(q);
+          if (!p || p.cs) return false;
+          const bus = pcBus(q, p), rs = busRegs(q, bus);
+          if (rs.length < 2) return ics(q, '4076').length ? 'Connect D1–D4 and Q1–Q4 of both X and Y to bus lines 0–3 (the lines on A–D of the counters).' : false;
+          const pw = powerAll(q, rs);
+          if (pw) return pw;
+          for (const u of rs) {
+            if (!driven(q, q.n(u, 'G1')) || !driven(q, q.n(u, 'M'))) return `Drive G1 and M of ${u.label || 'each register'} with logic inputs (~XI/~XO, ~YI/~YO).`;
+            for (const p2 of ['G2', 'N', 'CLR']) if (hi(q, q.n(u, p2))) return `${p2} of ${u.label || 'the register'} must be low.`;
+          }
+          if (new Set(rs.flatMap((u) => [q.n(u, 'G1'), q.n(u, 'M')])).size < 4) return 'X and Y need four separate control signals.';
+          if (rs.filter((u) => enabled(q, u)).length > 1) return 'Both registers drive the bus – bus contention! Keep ~XO and ~YO at 1.';
+          const edge = rs.map((u) => rose(q, mem, 'c' + u.id, q.n(u, 'CLK')));
+          rs.forEach((u, i) => {
+            if (afterRise(mem, 'c' + u.id, edge[i]) && mem['at' + u.id]) {
+              const a = mem['at' + u.id];
+              if (a.load) mem['ok' + u.id] = stored(q, u) === a.b ? 1 : 0;
+            }
+            if (edge[i]) mem['at' + u.id] = { load: !hi(q, q.n(u, 'G1')) && !hi(q, q.n(u, 'G2')), b: val(q, bus) };
+          });
+          const done = rs.filter((u) => mem['ok' + u.id]).length;
+          return done >= 2 || `Load a nibble from the bus into each register (${done} of 2).`;
+        },
+        ok: 'X holds the low and Y the high nibble of the jump address, so the whole address is assembled before it is loaded into the PC (Task 3.2).',
+      },
+      {
+        title: 'Lab 4, 3 – JMP by hand',
+        text: 'Execute the JMP micro-steps. Switch off the bus switches. <b>T3 XO, JMPL</b>: set ~XO = 0 and JMPL = 1, give a clock pulse, and set them back. <b>T4 YO, JMPH</b>: the same with ~YO and JMPH. The PC now holds the address Y X.',
+        hint: 'Only one source may drive the bus: the switches must be off, and PCLO and PCHO at 0.',
+        act: [set('xo', 0), set('jmpl', 1), ...pulse(), set('jmpl', 0), set('xo', 1), set('yo', 0), set('jmph', 1), ...pulse(), set('jmph', 0), set('yo', 1)],
+        check(q, mem) {
+          const p = pcPair(q);
+          if (!p || p.cs) return false;
+          const bus = pcBus(q, p), rs = busRegs(q, bus);
+          if (rs.length < 2) return false;
+          const on = rs.filter((u) => enabled(q, u));
+          if (on.length > 1) return 'Both X and Y drive the bus – enable only one at a time.';
+          if (on.length && closedSwitches(q, bus).length) return 'Switch off the bus switches – a register is driving the bus.';
+          const ldl = q.n(p.lo, '~LOAD'), ldh = q.n(p.hi, '~LOAD'), edge = rose(q, mem, 'c', q.n(p.lo, 'CLK'));
+          if (afterRise(mem, 'c', edge) && mem.at) {
+            const a = mem.at;
+            if (a.ll && a.src) { if (val(q, nodes(q, p.lo, PCL)) !== a.b) return `The low nibble should have loaded ${bin(a.b)} from ${a.src}.`; mem.low = a.src; }
+            if (a.lh && a.src) { if (val(q, nodes(q, p.hi, PCL)) !== a.b) return `The high nibble should have loaded ${bin(a.b)} from ${a.src}.`; mem.high = a.src; }
+          }
+          if (edge) mem.at = { ll: !hi(q, ldl), lh: !hi(q, ldh), b: val(q, bus), src: on.length === 1 ? on[0].label || 'a register' : null };
+          if (mem.low && mem.high && mem.low !== mem.high) return true;
+          if (mem.low && mem.high) return 'Load the low nibble from one register and the high nibble from the other.';
+          return `Load the ${mem.low ? 'high' : 'low'} nibble of the PC from ${mem.low ? 'Y (~YO = 0, JMPH = 1)' : 'X (~XO = 0, JMPL = 1)'} with a clock pulse.`;
+        },
+        ok: 'The PC now points at address Y X: the jump is done in two clock cycles, exactly as the JMP row of the micro-instruction table (T3 XO JMPL, T4 YO JMPH). BREQ and BRNEQ use the same two steps, gated by the Z flag in the PC input logic.',
       },
     ],
   };
