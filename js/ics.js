@@ -152,7 +152,9 @@
         },
       });
     },
-    counter(mod) {
+    counter(arg) {
+      // arg: modulus (74160/161, asynchronous clear) or {mod, sync: true} (74163, synchronous clear)
+      const mod = arg.mod || arg, sync = !!arg.sync;
       return (n, P, B) => {
         const Q = [P.QA, P.QB, P.QC, P.QD], D = [P.A, P.B, P.C, P.D];
         B.behav(n, {
@@ -160,9 +162,10 @@
           init: () => ({ c: 0 }),
           logic(ctx) {
             const s = ctx.state;
-            if (!ctx.bit(P['~CLR'])) s.c = 0;
+            if (!sync && !ctx.bit(P['~CLR'])) s.c = 0;
             else if (ctx.rise(P.CLK)) {
-              if (!ctx.bit(P['~LOAD'])) s.c = D.reduce((a, p, i) => a | (ctx.bit(p) << i), 0);
+              if (!ctx.bit(P['~CLR'])) s.c = 0;
+              else if (!ctx.bit(P['~LOAD'])) s.c = D.reduce((a, p, i) => a | (ctx.bit(p) << i), 0);
               else if (ctx.bit(P.ENP) && ctx.bit(P.ENT)) s.c = (s.c + 1) % mod;
             }
             Q.forEach((p, i) => ctx.out(p, (s.c >> i) & 1));
@@ -386,6 +389,11 @@
         F('QA', 14, 'R'), F('QB', 13, 'R'), F('QC', 12, 'R'), F('QD', 11, 'R'), F('RCO', 15, 'R'), F('VCC', 16, 'T'), F('GND', 8, 'B')],
       model: { kind: 'builtin', fn: 'counter', arg: mod },
     })),
+    { id: '74163', name: '74HC163', title: '4-bit binary counter (sync. clear)', cat: FF, layout: 'func', w: 8, pullup: ['~CLR', '~LOAD'],
+      desc: 'Like the 74HC161, but ~CLR is synchronous: it clears the counter on the next rising clock edge. Count when ENP = ENT = 1; ~LOAD loads A–D on the clock edge. The CD40163B has the same pinout.',
+      pins: [F('CLK', 2, 'L'), F('~CLR', 1, 'L'), F('~LOAD', 9, 'L'), F('ENP', 7, 'L'), F('ENT', 10, 'L'), F('A', 3, 'L'), F('B', 4, 'L'), F('C', 5, 'L'), F('D', 6, 'L'),
+        F('QA', 14, 'R'), F('QB', 13, 'R'), F('QC', 12, 'R'), F('QD', 11, 'R'), F('RCO', 15, 'R'), F('VCC', 16, 'T'), F('GND', 8, 'B')],
+      model: { kind: 'builtin', fn: 'counter', arg: { mod: 16, sync: true } } },
     ...[['74192', 'Up/down decade counter', 10], ['74193', 'Up/down 4-bit binary counter', 16]].map(([id, title, mod]) => ({
       id, name: '74HC' + id.slice(2), title, cat: FF, layout: 'func', w: 8, pullup: ['~LOAD'],
       desc: 'Counts up on a rising edge of UP (while DOWN is high) and down on a rising edge of DOWN (while UP is high). CLR (high) clears, ~LOAD loads A–D asynchronously.',
@@ -493,6 +501,10 @@
       desc: 'nY = nA when S = 0 and nB when S = 1 (while ~G is low).',
       pins: F2({ L: [['1A', 2], ['1B', 3], ['2A', 5], ['2B', 6], ['3A', 11], ['3B', 10], ['4A', 14], ['4B', 13], ['S', 1], ['~G', 15]], R: [['1Y', 4], ['2Y', 7], ['3Y', 9], ['4Y', 12]], ...PWR }),
       model: J(['1Y', '2Y', '3Y', '4Y'], (I) => { const o = {}; for (let k = 1; k <= 4; k++) o[k + 'Y'] = I('~G') ? 0 : I(k + (I('S') ? 'B' : 'A')); return o; }) },
+    { id: '74257', name: '74HC257', title: 'Quad 2-to-1 multiplexer, 3-state', cat: MSI, layout: 'func', w: 8,
+      desc: 'nY = nA when S = 0 and nB when S = 1 while ~OE is low; ~OE = 1 makes the outputs high-impedance, so the chip can share a bus. (NXP calls the inputs nI0 and nI1.)',
+      pins: F2({ L: [['1A', 2], ['1B', 3], ['2A', 5], ['2B', 6], ['3A', 11], ['3B', 10], ['4A', 14], ['4B', 13], ['S', 1], ['~OE', 15]], R: [['1Y', 4], ['2Y', 7], ['3Y', 9], ['4Y', 12]], ...PWR }),
+      model: J(['1Y', '2Y', '3Y', '4Y'], (I) => { const o = {}; for (let k = 1; k <= 4; k++) o[k + 'Y'] = I('~OE') ? null : I(k + (I('S') ? 'B' : 'A')); return o; }) },
     { id: '7442', name: '74HC42', title: 'BCD to decimal decoder', cat: MSI, layout: 'func', w: 8,
       desc: 'Output ~Yn goes low for BCD input DCBA = n (0–9); all high for 10–15.',
       pins: F2({ L: [['A', 15], ['B', 14], ['C', 13], ['D', 12]], R: range(0, 9).map((k) => [`~Y${k}`, k < 7 ? k + 1 : k + 2]), ...PWR }),
@@ -524,6 +536,24 @@
       desc: 'S4–S1 + C4 = A4–A1 + B4–B1 + C0.',
       pins: F2({ L: [['A1', 5], ['A2', 3], ['A3', 14], ['A4', 12], ['B1', 6], ['B2', 2], ['B3', 15], ['B4', 11], ['C0', 7]], R: [['S1', 4], ['S2', 1], ['S3', 13], ['S4', 10], ['C4', 9]], ...PWR }),
       model: J(['S1', 'S2', 'S3', 'S4', 'C4'], (I) => put({}, ['S1', 'S2', 'S3', 'S4', 'C4'], num(I, ['A1', 'A2', 'A3', 'A4']) + num(I, ['B1', 'B2', 'B3', 'B4']) + I('C0'))) },
+    { id: '7483', name: '74LS83', title: '4-bit binary full adder', cat: MSI, layout: 'func', w: 8,
+      desc: 'S4–S1 + C4 = A4–A1 + B4–B1 + C0 (Σ1–Σ4 in the datasheet). Same function as the 74HC283, but note the odd supply pins: VCC on pin 5 and GND on pin 12.',
+      pins: F2({ L: [['A1', 10], ['A2', 8], ['A3', 3], ['A4', 1], ['B1', 11], ['B2', 7], ['B3', 4], ['B4', 16], ['C0', 13]], R: [['S1', 9], ['S2', 6], ['S3', 2], ['S4', 15], ['C4', 14]], T: [['VCC', 5]], B: [['GND', 12]] }),
+      model: J(['S1', 'S2', 'S3', 'S4', 'C4'], (I) => put({}, ['S1', 'S2', 'S3', 'S4', 'C4'], num(I, ['A1', 'A2', 'A3', 'A4']) + num(I, ['B1', 'B2', 'B3', 'B4']) + I('C0'))) },
+    { id: '74181', name: '74LS181', title: '4-bit ALU (16 logic / 16 arithmetic functions)', cat: MSI, layout: 'func', w: 8,
+      desc: 'Active-high data (A0–A3, B0–B3, F0–F3). M = 1: logic functions, e.g. S3–S0 = 0001 NOR, 0100 NAND, 0110 XOR, 1011 AND, 1110 OR. M = 0: arithmetic, e.g. 1001 A plus B, 0110 A minus B minus 1, 1100 A plus A. Cn is an active-low carry input: Cn = 0 adds 1 (so 0110 with Cn = 0 is A minus B). Cn+4 = 0 signals a carry out. A=B is high when F = 1111 (open collector on the real chip).',
+      pins: F2({ L: [['A0', 2], ['A1', 23], ['A2', 21], ['A3', 19], ['B0', 1], ['B1', 22], ['B2', 20], ['B3', 18], ['S0', 6], ['S1', 5], ['S2', 4], ['S3', 3], ['M', 8], ['Cn', 7]],
+        R: [['F0', 9], ['F1', 10], ['F2', 11], ['F3', 13], ['Cn+4', 16], ['A=B', 14], ['~P', 15], ['~G', 17]], T: [['VCC', 24]], B: [['GND', 12]] }),
+      model: J(['F0', 'F1', 'F2', 'F3', 'Cn+4', 'A=B', '~P', '~G'], (I) => {
+        // Per bit the 74181 forms X = A + B·S0 + B̄·S1 and Y = A·B·S3 + A·B̄·S2; arithmetic F = X plus Y
+        // (plus carry), logic F = X XNOR Y. Y ⊆ X bitwise, so X is the propagate and the carry of X + Y the generate.
+        const a = num(I, ['A0', 'A1', 'A2', 'A3']), b = num(I, ['B0', 'B1', 'B2', 'B3']), nb = ~b & 15;
+        const x = (a | (I('S0') ? b : 0) | (I('S1') ? nb : 0)) & 15, y = ((I('S3') ? a & b : 0) | (I('S2') ? a & nb : 0)) & 15;
+        const sum = x + y + (I('Cn') ? 0 : 1), f = I('M') ? ~(x ^ y) & 15 : sum & 15;
+        const o = put({}, ['F0', 'F1', 'F2', 'F3'], f);
+        o['Cn+4'] = sum > 15 ? 0 : 1; o['A=B'] = f === 15 ? 1 : 0; o['~P'] = x === 15 ? 0 : 1; o['~G'] = x + y > 15 ? 0 : 1;
+        return o;
+      }) },
 
     /* ---- 4000-series CMOS ---- */
     gate('4001', 'Quad 2-input NOR', CMOS14, quad('|', true), CM, 'CD4001'),
@@ -544,6 +574,16 @@
           if (set) q = 1; else if (rst) q = 0; else if (I.r('CLK' + k)) q = I('D' + k);
           s[k] = q; o['Q' + k] = q; o['~Q' + k] = q ^ 1;
         }
+        return o;
+      }) },
+    { id: '4076', name: 'CD4076B', title: '4-bit D register, 3-state outputs', cat: CM, layout: 'func', w: 8,
+      desc: 'On a rising CLK edge D1–D4 are stored, but only while both data-input disables G1 and G2 are low. The outputs Q1–Q4 are driven only while both output disables M and N are low – otherwise they are high-impedance, so several registers can share a bus. CLR = 1 clears the register at once.',
+      pins: F2({ L: [['D1', 14], ['D2', 13], ['D3', 12], ['D4', 11], ['CLK', 7], ['G1', 9], ['G2', 10], ['CLR', 15]], R: [['Q1', 3], ['Q2', 4], ['Q3', 5], ['Q4', 6], ['M', 1], ['N', 2]], T: [['VDD', 16]], B: [['VSS', 8]] }),
+      model: J(['Q1', 'Q2', 'Q3', 'Q4'], (I, s) => {
+        if (I('CLR')) s.q = 0;
+        else if (I.r('CLK') && !I('G1') && !I('G2')) s.q = num(I, ['D1', 'D2', 'D3', 'D4']);
+        const o = put({}, ['Q1', 'Q2', 'Q3', 'Q4'], s.q || 0);
+        if (I('M') || I('N')) for (const k in o) o[k] = null;
         return o;
       }) },
     { id: '4017', name: 'CD4017', title: 'Decade counter / divider (1-of-10)', cat: CM, layout: 'func', w: 8,

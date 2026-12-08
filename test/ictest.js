@@ -87,5 +87,28 @@ const Q = ['QA', 'QB', 'QC', 'QD'];
   const v = eng.v(net.nodeAt(at('OUT').x + ',' + at('OUT').y)), iin = -net.compEls.get('r').els[0].i;
   check('7805 regulates 12 V → 5 V', Math.abs(v - 5) < 0.05, `${v.toFixed(3)} V, Iin=${(iin * 1e3).toFixed(1)} mA`);
 }
+/* ---- ICs of the 4-bit computer labs ---- */
+{ const h = harness('4076'); h.set({ D1: 1, D3: 1 }); h.pulse('CLK'); const a = h.bus(['Q1', 'Q2', 'Q3', 'Q4']);
+  h.set({ D1: 0, D2: 1, G1: 1 }); h.pulse('CLK'); const held = h.bus(['Q1', 'Q2', 'Q3', 'Q4']);
+  h.set({ M: 1 }); const z = h.hiZ('Q1'); h.set({ M: 0, CLR: 1 });
+  check('4076 load, input disable, output disable, clear', a === 5 && held === 5 && z && h.bus(['Q1', 'Q2', 'Q3', 'Q4']) === 0, `${a} ${held} ${z}`); }
+{ const h = harness('7483'); h.set({ A1: 1, A2: 1, A4: 1, B1: 1, B3: 1, B4: 1, C0: 1 }); const s = h.bus(['S1', 'S2', 'S3', 'S4', 'C4']); check('7483 adder 11+13+1 (VCC pin 5)', s === 25, 's=' + s); }
+{ const h = harness('74257'); h.set({ '1A': 1, '2B': 1 }); const a = h.bus(['1Y', '2Y']); h.set({ S: 1 }); const b = h.bus(['1Y', '2Y']); h.set({ '~OE': 1 });
+  check('74257 mux with 3-state outputs', a === 1 && b === 2 && h.hiZ('1Y'), `${a} ${b}`); }
+{ const h = harness('74163', {}, ['~CLR'], [...Q, 'RCO']); h.set({ '~CLR': 1 }); h.set({ ENP: 1, ENT: 1 }); for (let i = 0; i < 5; i++) h.pulse('CLK'); const c = h.bus(Q); h.set({ '~CLR': 0 }); const still = h.bus(Q); h.pulse('CLK');
+  check('74163 counts, clears on the clock edge', c === 5 && still === 5 && h.bus(Q) === 0, `${c} ${still} ${h.bus(Q)}`); }
+{
+  const h = harness('74181'), F = ['F0', 'F1', 'F2', 'F3'];
+  const run = (a, b, s, m, cn) => { const v = { M: m, Cn: cn }; for (let k = 0; k < 4; k++) { v['A' + k] = (a >> k) & 1; v['B' + k] = (b >> k) & 1; v['S' + k] = (s >> k) & 1; } h.set(v); return h.bus(F); };
+  let bad = [];
+  for (const [a, b] of [[3, 5], [9, 9], [12, 7], [0, 1]]) {
+    const want = [[0b1001, 0, 1, (a + b) & 15], [0b0110, 0, 0, (a - b) & 15], [0b0110, 0, 1, (a - b - 1) & 15], [0b1100, 0, 1, (2 * a) & 15], [0b0000, 0, 0, (a + 1) & 15], [0b1111, 0, 1, (a - 1) & 15],
+      [0b0001, 1, 1, ~(a | b) & 15], [0b0100, 1, 1, ~(a & b) & 15], [0b0110, 1, 1, a ^ b], [0b1011, 1, 1, a & b], [0b1110, 1, 1, a | b], [0b0000, 1, 1, ~a & 15], [0b1010, 1, 0, b]];
+    for (const [s, m, cn, f] of want) { const got = run(a, b, s, m, cn); if (got !== f) bad.push(`A=${a} B=${b} S=${s.toString(2)} M=${m} Cn=${cn}: ${got}≠${f}`); }
+  }
+  check('74181 function table (arithmetic and logic)', !bad.length, bad.slice(0, 3).join('; '));
+  run(9, 8, 0b1001, 0, 1); const carry = h.get('Cn+4'); run(3, 4, 0b1001, 0, 1);
+  check('74181 carry out (active low) and A=B', carry === 0 && h.get('Cn+4') === 1 && run(15, 0, 0b0000, 0, 1) === 15 && h.get('A=B') === 1);
+}
 console.log(fails ? `\n${fails} FAILED` : '\nAll passed');
 process.exit(fails ? 1 : 0);

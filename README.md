@@ -13,12 +13,12 @@ A graphical electronics simulator that runs in the browser with no build step an
   - Semiconductors: diode, 1N4148, BAT85 (Schottky), Zener, LED, NPN/PNP, BC547 (A/B/C), N/P-MOSFET, op-amp.
   - Switches: toggle switch, push button, changeover switch.
   - Logic: gates with 2–4 inputs, logic input/output, clock, 7-segment display.
-- **Standard ICs** (49) with their real pinouts and pin numbers. Each IC needs its supply pins connected to work.
+- **Standard ICs** (54) with their real pinouts and pin numbers. Each IC needs its supply pins connected to work.
   - Analog, timer & power: NE555, LM358, LM741, CA3240, LM393 comparator, LM7805 regulator.
   - 74xx gates: 00, 02, 04, 08, 10, 11, 14 (Schmitt), 20, 27, 32, 86, 125 (tri-state).
-  - 74xx flip-flops, counters & registers: 74, 112 (JK), 174, 175, 160, 161, 192, 193 (up/down), 90, 93 (ripple), 164, 165, 595 (shift registers).
-  - 74xx decoders, mux & arithmetic: 138, 139, 42, 47 (7-segment, active low), 151, 153, 157, 85 (comparator), 283 (adder).
-  - 4000 CMOS: 4001, 4011, 4069, 4070, 4071, 4081, 4013, 4017, 4511.
+  - 74xx flip-flops, counters & registers: 74, 112 (JK), 174, 175, 160, 161, 163 (sync. clear), 192, 193 (up/down), 90, 93 (ripple), 164, 165, 595 (shift registers).
+  - 74xx decoders, mux & arithmetic: 138, 139, 42, 47 (7-segment, active low), 151, 153, 157, 257 (3-state mux), 85 (comparator), 283 and 83 (adders), 181 (4-bit ALU).
+  - 4000 CMOS: 4001, 4011, 4069, 4070, 4071, 4081, 4013, 4017, 4076 (4-bit register with 3-state outputs), 4511.
   - Unconnected active-low control pins (~CLR, ~LOAD, ~LT, …) are held inactive by weak internal pull-ups.
 - **Custom ICs**
   - *Logic expressions*, for example `S = A ^ B ^ CIN`. Use `Q = D @ CLK` to make a register on the rising edge (`@ !CLK` for the falling edge). Internal signals are allowed.
@@ -42,6 +42,7 @@ A graphical electronics simulator that runs in the browser with no build step an
   - *Capacitors & timing:* RC charging, RC low-/high-pass filters, 555 blinker, 555 one-shot timer.
   - *Op-amps:* non-inverting amplifier, inverting amplifier with virtual ground, comparator and PWM.
   - *Digital logic:* switches as AND/OR, NAND is universal, binary full adder, SR latch, binary/decade counter.
+  - *4-bit computer* (lab sessions 1–4 of the computer-architecture course): the clock, registers, a bus with a four-word RAM, the ALU of gates, the 74LS181 ALU with a status register, the program counter, and a hardwired control unit with T-state sequencer, instruction register and decoder.
   - A panel over the canvas shows one step at a time and checks your circuit live (connections, values, measured voltages and currents, frequency response, pulse timing, logic truth tables) with hints when something is wrong. Part names in the text are clickable to place the part. The chooser can filter by level, progress is saved in the browser, and each challenge can show its solution.
 - **CircuiTikZ export.** Produces a complete standalone `.tex` document or just the `circuitikz` environment, in European or American style.
 
@@ -62,6 +63,7 @@ The engine uses Modified Nodal Analysis with trapezoidal or backward-Euler integ
 | `js/datatable.js` | Data table, plot, parameter sweep, CSV export |
 | `js/tikz.js` | CircuiTikZ exporter |
 | `js/challenges.js` | Guided challenges: step texts, live checks, reference solutions, step panel |
+| `js/labs.js`, `js/computer.js` | Course labs as challenges: DA215A Elektronik (Swedish) and the 4-bit computer |
 | `js/ui.js`, `js/main.js` | Panels, dialogs, application controller |
 
 ## Tests
@@ -69,6 +71,8 @@ The engine uses Modified Nodal Analysis with trapezoidal or backward-Euler integ
 ```sh
 node test/simtest.js                # simulator checks (RC, rectifier, BJT, op-amp, 555, logic, ICs, …)
 node test/ictest.js                 # functional checks of the standard IC library
+node test/componenttest.js          # component registry, pins and the behaviour of the basic parts
+node test/parttest.js               # parts added for the DA215A labs
 node test/challengetest.js          # replays every challenge on its reference solution and checks each step
 node test/tikzexport.js /tmp/out    # writes .tex files for the examples and every component
 ```

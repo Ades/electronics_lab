@@ -4,7 +4,7 @@
 // Run one challenge (or a group by id prefix): node test/challengetest.js lab3
 const fs = require('fs'), vm = require('vm'), path = require('path');
 globalThis.EL = {};
-for (const f of ['util', 'sim', 'ics', 'components', 'circuit', 'datatable', 'challenges', 'labs'])
+for (const f of ['util', 'sim', 'ics', 'components', 'circuit', 'datatable', 'challenges', 'labs', 'computer'])
   vm.runInThisContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), { filename: f });
 const C = EL.circuit, U = EL.util;
 let fails = 0;
