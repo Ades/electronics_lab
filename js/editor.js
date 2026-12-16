@@ -21,8 +21,10 @@
       this.painter = new EL.Painter(this.ctx);
       this.spaceDown = false;
       this.spaceUsed = false;
+      this.shift = false; // Shift held: a drag would move parts off their wires
+
       this.needsRender = true;
-      this.conn = { dots: [], open: [] };
+      this.conn = { dots: [], open: [], count: new Map() };
       this._bind();
       new ResizeObserver(() => { this.needsRender = true; }).observe(canvas);
     }
@@ -255,6 +257,10 @@
         else { this.view.ox -= e.deltaX; this.view.oy -= e.deltaY; this.needsRender = true; }
         this._updateMouse(e);
       }, { passive: false });
+      const shift = (on) => { if (this.shift !== on) { this.shift = on; this.needsRender = true; } };
+      window.addEventListener('keydown', (e) => { if (e.key === 'Shift') shift(true); });
+      window.addEventListener('keyup', (e) => { if (e.key === 'Shift') shift(false); });
+      window.addEventListener('blur', () => shift(false));
       cv.addEventListener('pointerleave', () => { this.mouse.inside = false; this.tip.hidden = true; this.needsRender = true; });
       cv.addEventListener('pointerenter', () => { this.mouse.inside = true; });
     }
@@ -333,6 +339,7 @@
       };
     }
     _move(e) {
+      if (e.shiftKey !== this.shift) { this.shift = e.shiftKey; this.needsRender = true; }
       const prevG = [this.mouse.gx, this.mouse.gy];
       this._updateMouse(e);
       const m = this.mouse, d = this.drag;
@@ -635,9 +642,19 @@
         p.line(w.x1, w.y1, w.x2, w.y2, col);
       }
       p.mult = 1;
+      // Shift over a component: its connected pins (the whole selection's, if it is selected) are drawn as
+      // empty circles instead of dots, showing what a Shift+drag would disconnect.
+      const detach = new Set();
+      const hc = this.shift && !this.drag && !this.placing && this.hover && this.hover.kind === 'comp' && this.hover.comp;
+      if (hc) {
+        for (const c of this.sel.has(hc) ? [...this.sel].filter((o) => o.type) : [hc]) {
+          for (const q of C.absPins(c)) { const k = C.key(q.x, q.y); if ((this.conn.count.get(k) || 0) >= 2) detach.add(k); }
+        }
+      }
       // junction dots
       ctx.fillStyle = th.wire;
       for (const d of this.conn.dots) {
+        if (detach.has(C.key(d.x, d.y))) continue;
         ctx.fillStyle = vcolOn && net ? p.vcol(eng.v(net.nodeAt(C.key(d.x, d.y)) || 0)) : th.wire;
         ctx.beginPath(); ctx.arc(d.x, d.y, 0.2, 0, Math.PI * 2); ctx.fill();
       }
@@ -668,6 +685,12 @@
         ctx.beginPath(); ctx.arc(o.x, o.y, 0.16, 0, Math.PI * 2);
         ctx.fillStyle = th.canvas; ctx.fill();
         ctx.lineWidth = p.lwu * 0.8; ctx.strokeStyle = th.openPin; ctx.stroke();
+      }
+      for (const k of detach) {
+        const [x, y] = k.split(',').map(Number);
+        ctx.beginPath(); ctx.arc(x, y, 0.2, 0, Math.PI * 2);
+        ctx.fillStyle = th.canvas; ctx.fill();
+        ctx.lineWidth = p.lwu * 0.8; ctx.strokeStyle = vcolOn && net ? p.vcol(eng.v(net.nodeAt(k) || 0)) : th.wire; ctx.stroke();
       }
       // hovered pin
       const h = this.hover;
