@@ -44,6 +44,7 @@ A graphical electronics simulator that runs in the browser with no build step an
   - *Digital logic:* switches as AND/OR, NAND is universal, binary full adder, SR latch, binary/decade counter.
   - *4-bit computer* (lab sessions 1–4 of the computer-architecture course): the clock, registers, a bus with a four-word RAM, the ALU of gates, the 74LS181 ALU with a status register, the program counter with the X/Y registers, a hardwired control unit with T-state sequencer, instruction register and decoder, and the microcoded control unit with two EEPROMs.
   - A panel over the canvas shows one step at a time and checks your circuit live (connections, values, measured voltages and currents, frequency response, pulse timing, logic truth tables) with hints when something is wrong. Part names in the text are clickable to place the part. The chooser can filter by level, progress is saved in the browser, and each challenge can show its solution.
+  - **User id.** Type a user id in the small field under the title and press Enter: that user's challenge progress is loaded from the server, and every change is saved there. Clear the field to log out (the progress is cleared and nothing is loaded). Without a user id, progress stays in the browser only.
 - **CircuiTikZ export.** Produces a complete standalone `.tex` document or just the `circuitikz` environment, in European or American style.
 
 ## Simulation engine
@@ -65,6 +66,16 @@ The engine uses Modified Nodal Analysis with trapezoidal or backward-Euler integ
 | `js/challenges.js` | Guided challenges: step texts, live checks, reference solutions, step panel |
 | `js/labs.js`, `js/computer.js` | Course labs as challenges: DA215A Elektronik (Swedish) and the 4-bit computer |
 | `js/ui.js`, `js/main.js` | Panels, dialogs, application controller |
+| `server/server.js` | Small Node API (`GET`/`PUT /api/state/:user`) storing challenge progress in PostgreSQL (schema in `server/schema.sql`) |
+
+## Progress server
+
+```sh
+cd server && npm install
+DATABASE_URL=postgresql://USER:PASSWORD@postgres.mau.se:55432/aq5772 STATIC_ROOT=.. node server.js   # http://localhost:3000
+```
+
+With `STATIC_ROOT` set it also serves the site, for local development. In production (`deploy.sh`) Caddy sends `/api/*` to it. Opened as a plain file, the app works as before; only the user-id login needs the server.
 
 ## Tests
 

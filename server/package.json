@@ -1,0 +1,8 @@
+{
+  "name": "electronics-lab-api",
+  "private": true,
+  "description": "Stores Electronics Lab challenge progress per user in PostgreSQL",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "dependencies": { "pg": "^8.13.0" }
+}

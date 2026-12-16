@@ -90,6 +90,16 @@ kbd {
   scrollbar-width: none;
 }
 .brand { display: flex; align-items: center; gap: 9px; font-weight: 700; font-size: 14px; letter-spacing: -0.01em; padding-right: 8px; white-space: nowrap; }
+.brand-text { display: flex; flex-direction: column; gap: 1px; line-height: 1.15; }
+.user-id {
+  width: 104px; height: 17px; padding: 0 4px; font: 500 10.5px var(--mono); letter-spacing: 0;
+  color: var(--muted); background: transparent; border: 1px solid transparent; border-radius: 4px; outline: none;
+}
+.user-id:hover { border-color: var(--border); }
+.user-id:focus { border-color: var(--accent); color: var(--text); background: var(--panel); }
+.user-id.on { color: var(--accent); }
+.user-id.busy { opacity: 0.6; }
+.user-id.bad { border-color: var(--danger); }
 .logo svg { width: 26px; height: 26px; display: block; }
 .tb-group { display: flex; align-items: center; gap: 2px; padding: 0 6px; border-left: 1px solid var(--border); flex: none; }
 .tb-spacer { flex: 1; }

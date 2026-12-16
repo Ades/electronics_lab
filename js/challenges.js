@@ -2085,13 +2085,75 @@
       if (!this._closed) { try { this._closed = new Set(JSON.parse(localStorage.getItem(LS_CLOSED) || '[]')); } catch (e) { this._closed = new Set(); } }
       return this._closed;
     }
-    _saveClosed() { try { localStorage.setItem(LS_CLOSED, JSON.stringify([...this.closedThemes])); } catch (e) { /* private mode */ } }
+    _saveClosed() {
+      try { localStorage.setItem(LS_CLOSED, JSON.stringify([...this.closedThemes])); } catch (e) { /* private mode */ }
+      this._push();
+    }
     _save() {
       try {
         if (!this.active) localStorage.removeItem(LS_ACTIVE);
         else localStorage.setItem(LS_ACTIVE, JSON.stringify({ id: this.active.ch.id, step: this.active.step, done: this.active.done, min: this.active.min }));
         localStorage.setItem(LS_DONE, JSON.stringify([...this.doneSet]));
       } catch (e) { /* ignore */ }
+      this._push();
+    }
+
+    /* ---------- per-user state in the database (server/server.js) ---------- */
+    /** The whole challenge state as one plain object. */
+    getState() {
+      const a = this.active;
+      return {
+        active: a ? { id: a.ch.id, step: a.step, done: a.done, min: a.min } : null,
+        done: [...this.doneSet],
+        closed: [...this.closedThemes],
+      };
+    }
+    /** Replace the challenge state (null = empty) and mirror it to localStorage. */
+    applyState(s) {
+      s = s || {};
+      this.doneSet = new Set(Array.isArray(s.done) ? s.done : []);
+      this._closed = new Set(Array.isArray(s.closed) ? s.closed : []);
+      const a = s.active, ch = a && EL.challengeList.find((x) => x.id === a.id);
+      if (ch) this._activate(ch, a.step | 0, Array.isArray(a.done) ? a.done : [], !!a.min);
+      else { this.active = null; this.el.hidden = true; }
+      const user = this.user;
+      this.user = null; // write locally only, not back to the server
+      this._save(); this._saveClosed();
+      this.user = user;
+    }
+    /**
+     * Log in as `id` (load that user's state from the database) or, with an empty id, log out
+     * (the challenge state is cleared and nothing is loaded). Resolves to a status message.
+     */
+    async setUser(id) {
+      id = (id || '').trim().toLowerCase();
+      clearTimeout(this._pushTimer);
+      if (this._pending) await this._flush();
+      if (!id) { this.user = null; this.applyState(null); return 'Logged out'; }
+      if (!/^[a-z0-9._@-]{1,64}$/.test(id)) throw new Error('Use letters, digits, . _ @ - (max 64)');
+      const r = await fetch('api/state/' + encodeURIComponent(id), { cache: 'no-store' });
+      if (!r.ok) throw new Error('Could not load progress (' + r.status + ')');
+      const { state } = await r.json();
+      this.user = null; // no stale writes while switching
+      this.applyState(state);
+      this.user = id;
+      return state ? `Loaded progress for ${id}` : `New user ${id} – progress will be saved`;
+    }
+    /** Queue a save of the current state for the logged-in user (debounced). */
+    _push() {
+      if (!this.user) return;
+      this._pending = { user: this.user, state: this.getState() };
+      clearTimeout(this._pushTimer);
+      this._pushTimer = setTimeout(() => this._flush(), 800);
+    }
+    _flush(keepalive) {
+      const p = this._pending;
+      if (!p) return Promise.resolve();
+      this._pending = null;
+      return fetch('api/state/' + encodeURIComponent(p.user), {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(p.state), keepalive: !!keepalive,
+      }).then((r) => { if (!r.ok) throw new Error(r.status); })
+        .catch(() => { if (!keepalive) this.app.ui.toast('Could not save challenge progress to the server', 'err'); });
     }
 
     /* ---------- chooser dialog ---------- */

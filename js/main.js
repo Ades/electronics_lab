@@ -52,7 +52,38 @@
       else this.loadDoc(U.clone(EL.examples[0].doc), EL.examples[0].title, true);
       this.ui.buildPalette();
       this.challenges = new EL.Challenges(this);
+      this._bindUser();
       requestAnimationFrame((t) => this.loop(t));
+    },
+
+    /** User id field under the title: Enter (or leaving the field) loads that user's challenge progress from the server. */
+    _bindUser() {
+      const inp = $('#userId');
+      let current = '';
+      const apply = (id, quiet) => {
+        id = id.trim().toLowerCase();
+        inp.value = id;
+        if (id === current) return;
+        inp.classList.add('busy'); inp.classList.remove('bad');
+        this.challenges.setUser(id).then((msg) => {
+          current = id;
+          try { if (id) localStorage.setItem('elab.user', id); else localStorage.removeItem('elab.user'); } catch (e) { /* ignore */ }
+          inp.classList.toggle('on', !!id);
+          if (!quiet) this.ui.toast(msg);
+        }, (e) => {
+          inp.classList.add('bad');
+          this.ui.toast(e.message === 'Failed to fetch' ? 'Progress server not reachable' : e.message, 'err');
+        }).finally(() => inp.classList.remove('busy'));
+      };
+      inp.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); inp.blur(); }
+        else if (e.key === 'Escape') { inp.value = current; inp.classList.remove('bad'); inp.blur(); }
+      });
+      inp.addEventListener('change', () => apply(inp.value));
+      window.addEventListener('pagehide', () => this.challenges._flush(true));
+      let saved = '';
+      try { saved = localStorage.getItem('elab.user') || ''; } catch (e) { /* ignore */ }
+      if (saved) apply(saved, true);
     },
 
     /* ---------- theme & settings ---------- */
