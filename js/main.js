@@ -59,27 +59,33 @@
     /** User id field under the title: Enter (or leaving the field) loads that user's challenge progress from the server. */
     _bindUser() {
       const inp = $('#userId');
-      let current = '';
+      let current = '', busy = false;
       const apply = (id, quiet) => {
         id = id.trim().toLowerCase();
         inp.value = id;
-        if (id === current) return;
+        if (busy) return;
+        if (id === current) { if (!quiet && id) this.ui.toast(`Logged in as ${id}`); return; }
+        busy = true;
         inp.classList.add('busy'); inp.classList.remove('bad');
         this.challenges.setUser(id).then((msg) => {
           current = id;
           try { if (id) localStorage.setItem('elab.user', id); else localStorage.removeItem('elab.user'); } catch (e) { /* ignore */ }
           inp.classList.toggle('on', !!id);
+          inp.title = id ? `Logged in as ${id} – challenge progress is saved on the server. Clear the field to log out.` : inp.dataset.title;
           if (!quiet) this.ui.toast(msg);
         }, (e) => {
           inp.classList.add('bad');
           this.ui.toast(e.message === 'Failed to fetch' ? 'Progress server not reachable' : e.message, 'err');
-        }).finally(() => inp.classList.remove('busy'));
+        }).finally(() => { busy = false; inp.classList.remove('busy'); });
       };
+      inp.dataset.title = inp.title;
       inp.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') { e.preventDefault(); inp.blur(); }
+        e.stopPropagation(); // typing here must never reach the editor's shortcuts
+        if (e.key === 'Enter') { e.preventDefault(); apply(inp.value); inp.blur(); }
         else if (e.key === 'Escape') { inp.value = current; inp.classList.remove('bad'); inp.blur(); }
       });
-      inp.addEventListener('change', () => apply(inp.value));
+      // Leaving the field also applies it (change does not fire when Enter already applied the same value).
+      inp.addEventListener('change', () => { if (inp.value.trim().toLowerCase() !== current) apply(inp.value); });
       window.addEventListener('pagehide', () => this.challenges._flush(true));
       let saved = '';
       try { saved = localStorage.getItem('elab.user') || ''; } catch (e) { /* ignore */ }

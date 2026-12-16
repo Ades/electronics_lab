@@ -40,6 +40,8 @@ ellab.ive.nu {
 		reverse_proxy electronics_lab_api:3000
 	}
 	handle {
+		# Revalidate every file (cheap with the ETag), so a deploy is never mixed with a stale cached script.
+		header Cache-Control "no-cache"
 		reverse_proxy electronics_lab:80
 	}
 }
