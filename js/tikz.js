@@ -155,8 +155,8 @@
   /** ICs and other complex parts: body rectangle, pin stubs and pin labels in plain TikZ. */
   function genericBox(c, out, opt, L, pins, dir, anchorFor) {
     let body, name, gp;
-    if (c.type === 'ic') {
-      const def = EL.ics.get(c.props.ic);
+    if (c.type === 'ic' || c.type === 'eeprom') {
+      const def = c.type === 'eeprom' ? EL.eepromDef : EL.ics.get(c.props.ic);
       if (!def) return;
       const g = EL.ics.geom(def);
       body = g.body; gp = g.pins; name = def.name;

@@ -454,7 +454,7 @@
       if (hit && hit.comp && hit.kind === 'comp') {
         const c = hit.comp, t = EL.types[c.type];
         items.push({ label: `${c.label || t.name}`, header: true });
-        if (t.measure && C.absPins(c).length >= 2 && c.type !== 'ic') {
+        if (t.measure && C.absPins(c).length >= 2 && !t.chip) {
           items.push({ label: 'Plot current in oscilloscope', icon: 'scope', action: () => app.addTrace({ kind: 'comp', id: c.id, q: 'i' }) });
           items.push({ label: 'Plot voltage across in oscilloscope', icon: 'scope', action: () => app.addTrace({ kind: 'comp', id: c.id, q: 'v' }) });
           items.push({ label: 'Add voltage to data table', icon: 'table', action: () => app.table.addColumn({ kind: 'comp', id: c.id, q: 'v' }) });
@@ -516,7 +516,7 @@
         if (r.V !== undefined) html += row(r.vLabel || 'V', U.fmt(r.V, 'V', 4, true));
         if (r.I !== undefined) html += row(r.iLabel || 'I', U.fmt(r.I, 'A', 4, true));
         if (r.P !== undefined) html += row(r.pLabel || 'P', U.fmt(r.P, 'W', 3, true));
-        if (r.rows && c.type !== 'ic') for (const [a, b] of r.rows) html += row(a, b);
+        for (const [a, b] of (t.chip ? r.tipRows : r.rows) || []) html += row(a, b);
         if (r.warn) html += `<div class="tt-warn">${U.esc(r.warn)}</div>`;
       } else {
         let k;

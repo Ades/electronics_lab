@@ -108,7 +108,7 @@
     const ROT = { '1,0': 0, '0,1': 1, '-1,0': 2, '0,-1': 3 };
     const pin = (comp, name) => { const ps = C.absPins(comp), p = ps.find((x) => x.name === String(name)) || (/^\d+$/.test(String(name)) ? ps[+name] : null); if (!p) throw new Error(`${comp.type}: no pin ${name}`); return p; };
     const dir = (comp, p) => {
-      if (comp.type === 'ic') return { L: [-1, 0], R: [1, 0], T: [0, -1], B: [0, 1] }[EL.ics.pins(EL.ics.get(comp.props.ic))[p.i].side];
+      if (comp.type === 'ic' || comp.type === 'eeprom') return { L: [-1, 0], R: [1, 0], T: [0, -1], B: [0, 1] }[EL.ics.pins(comp.type === 'ic' ? EL.ics.get(comp.props.ic) : EL.eepromDef)[p.i].side];
       const dx = p.x - comp.x, dy = p.y - comp.y;
       if (!dx && !dy) return [0, 1];
       return Math.abs(dx) >= Math.abs(dy) ? [Math.sign(dx), 0] : [0, Math.sign(dy)];

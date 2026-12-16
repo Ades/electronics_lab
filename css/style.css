@@ -414,6 +414,7 @@ textarea.code {
   border: 1px solid var(--border); background: var(--panel-2); font: 12px/1.5 var(--mono); outline: none; white-space: pre; tab-size: 2;
 }
 textarea.code.small { height: 150px; }
+.code-field textarea.code { height: 280px; padding: 8px; font-size: 11px; }
 textarea.code:focus { border-color: var(--accent); }
 .tikz-opts { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin-bottom: 12px; }
 

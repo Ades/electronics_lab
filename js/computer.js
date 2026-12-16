@@ -1153,5 +1153,177 @@
     ],
   };
 
-  EL.challengeList.push(clockLab, regLab, ramLab, aluLab, sregLab, pcLab, cuLab);
+  /* ================= Lab 4 – the microcoded control unit ================= */
+  const nameOf = (s) => String(s || '').trim().toUpperCase();
+  /** Inverters (74HC14/04 gates, or NAND/NOR gates with both inputs together) as {a, y}. */
+  const inverters = (q) => [...ics(q, '7414', '7404').flatMap((u) => [1, 2, 3, 4, 5, 6].map((k) => ({ a: q.n(u, k + 'A'), y: q.n(u, k + 'Y') }))),
+    ...gates(q, ...NAND, ...NOR).filter((g) => g.a === g.b).map((g) => ({ a: g.a, y: g.y }))].filter((g) => g.a != null && g.y != null && g.a !== g.y);
+  const inverted = (q, from, to) => from != null && to != null && inverters(q).some((g) => g.a === from && g.y === to);
+  /** The T-state counter (clocked by an inverter) and the instruction register (a 4076 that is not on the bus' outputs). */
+  function cuParts(q) {
+    const cnt = ics(q, ...CNT).find((u) => inverters(q).some((g) => g.y === q.n(u, 'CLK')));
+    const ir = ics(q, '4076')[0];
+    return { cnt, ir };
+  }
+  /** Control signals: logic outputs on EEPROM data pins, as NAME → {e, k, node}. */
+  function signals(q) {
+    const out = {};
+    for (const lo of q.all('logicout')) {
+      const n = q.n(lo, 0);
+      for (const e of q.all('eeprom')) for (let k = 0; k < 8; k++) if (n != null && q.n(e, 'IO' + k) === n) out[nameOf(lo.props.name)] = { e, k, node: n };
+    }
+    return out;
+  }
+  const FETCH = [['PCHO', 'MARHIN'], ['PCLO', 'MARLIN'], ['RAMOUT', 'IRIN', 'PC++']];
+  const LD = (reg) => [...FETCH, ['PCHO', 'MARHIN'], ['PCLO', 'MARLIN'], ['RAMOUT', reg, 'PC++'], ['CLR']];
+  const MICRO = { 0: [...FETCH, ['CLR']], 1: LD('AIN'), 2: LD('BIN') };
+  const SIG1 = ['PCHO', 'PCLO', 'MARHIN', 'MARLIN', 'RAMOUT', 'IRIN', 'PC++', 'CLR'], SIG2 = ['AIN', 'BIN'];
+  const OPN = { 0: 'NOOP', 1: 'LDIA', 2: 'LDIB' };
+  /** Compare the programmed bits with the table for (opcode, T) pairs: a message, or null. */
+  function microCheck(q, sig, names, cells) {
+    const parsed = new Map();
+    const data = (e) => { if (!parsed.has(e)) parsed.set(e, EL.eepromParse(e.props.code)); return parsed.get(e); };
+    for (const nm of names) { const r = data(sig[nm].e); if (r.error) return `${sig[nm].e.label || 'EEPROM'}: ${r.error}`; }
+    for (const [op, t, want] of cells) {
+      for (const nm of names) {
+        const { e, k } = sig[nm], on = !!((data(e).data[(op << 3) | t] >> k) & 1), w = want.includes(nm);
+        if (on !== w) return `${OPN[op] || bin(op)} (${bin(op)}) at T${t}: ${nm} should be ${w ? 1 : 0}${w ? '' : ` – only ${want.join(', ')}`}.`;
+      }
+    }
+    return null;
+  }
+  const missing = (sig, names) => names.filter((n) => !sig[n]);
+  const E1 = `bits PCHO PCLO MARHIN MARLIN RAMOUT IRIN PC++ CLR
+# fetch cycle – the same for every opcode
+* T0 : PCHO MARHIN
+* T1 : PCLO MARLIN
+* T2 : RAMOUT IRIN PC++
+* T3 : CLR             # unknown opcodes end here
+0000 T3 : CLR          # NOOP
+0001 T3 : PCHO MARHIN  # LDIA
+0001 T4 : PCLO MARLIN
+0001 T5 : RAMOUT PC++
+0001 T6 : CLR
+0010 T3 : PCHO MARHIN  # LDIB
+0010 T4 : PCLO MARLIN
+0010 T5 : RAMOUT PC++
+0010 T6 : CLR
+`;
+  const E2 = `bits AIN BIN
+0001 T5 : AIN
+0010 T5 : BIN
+`;
+  /** The circuit from lab 3: bus, clock, inverted clock, T-state counter and IR. final: CLR and IR IN connected. */
+  function cuBase(c, w, final) {
+    const K = kit(c, w);
+    K.supply(-60, -40, '5V', 5, 'V1');
+    K.bus(-60, -20);
+    K.inp(-60, 10, 'clk', 'CLK');
+    const inv = c('ic', -10, 40, { id: 'inv', label: 'U1', props: { ic: '7414' } });
+    K.pins(inv, { VCC: '5V', GND: 'GND', '1A': 'CLK', '1Y': '~CLK', '2A': final ? 'CLR' : 'GND', '3A': final ? 'IRIN' : 'GND', '4A': 'GND', '5A': 'GND', '6A': 'GND' });
+    if (final) { K.stub(inv, '2Y', 'NCLR'); K.stub(inv, '3Y', 'NIRIN'); }
+    const cnt = c('ic', 30, 40, { id: 'tcnt', label: 'U2', props: { ic: '74163' } });
+    K.pins(cnt, { VCC: '5V', GND: 'GND', CLK: '~CLK', '~CLR': final ? 'NCLR' : '5V', '~LOAD': '5V', ENP: '5V', ENT: '5V', A: 'GND', B: 'GND', C: 'GND', D: 'GND', QA: 'TA', QB: 'TB', QC: 'TC' });
+    ['TA', 'TB', 'TC'].forEach((n, k) => K.led(60, 34 + 4 * k, n, 'green'));
+    K.reg(30, -20, 'ir', 'IR', ['BUS0', 'BUS1', 'BUS2', 'BUS3'], ['I0', 'I1', 'I2', 'I3'], { G1: final ? 'NIRIN' : 'GND' });
+    ['I0', 'I1', 'I2', 'I3'].forEach((n, k) => K.led(60, -40 + 4 * k, n));
+    return K;
+  }
+  /** EEPROM with the control-unit address wiring: A0–A2 = T-state, A3–A6 = opcode, the rest grounded. */
+  function cuEeprom(c, K, x, id, label, codeText, outs) {
+    const e = c('eeprom', x, -10, { id, label, props: { code: codeText } });
+    const m = { VCC: '5V', GND: 'GND', '~CE': 'GND', '~OE': 'GND', '~WE': '5V', A0: 'TA', A1: 'TB', A2: 'TC', A3: 'I0', A4: 'I1', A5: 'I2', A6: 'I3' };
+    for (let k = 7; k < 13; k++) m['A' + k] = 'GND';
+    for (let k = 0; k < 8; k++) m['IO' + k] = outs[k] || `${id}_IO${k}`;
+    K.pins(e, m);
+    outs.forEach((n, k) => K.out(x + 30, -30 + 4 * k, n));
+    return e;
+  }
+  const microLab = {
+    id: 'cpu8', theme: 'cpu', level: L3, title: 'Lab 4 – The microcoded control unit',
+    summary: 'Replace the hardwired logic with microcode: the opcode and the T-state together address EEPROMs, and every data bit of the stored word is a control signal. Program the fetch cycle and the instructions NOOP, LDIA and LDIB, and run them.',
+    settings: DIGITAL,
+    start: (c, w) => { cuBase(c, w, false); },
+    solution(c, w) {
+      const K = cuBase(c, w, true);
+      cuEeprom(c, K, 110, 'e1', 'EEPROM 1', E1, SIG1);
+      cuEeprom(c, K, 180, 'e2', 'EEPROM 2', E2, SIG2);
+    },
+    steps: [
+      {
+        title: '4 – The EEPROM address',
+        text: 'The T-state counter (clocked by the inverted clock) and the instruction register from lab 3 are ready. Place an [[eeprom]] (AT28C64B) and power it (VCC pin 28, GND pin 14). <b>A0–A2</b> come from the counter outputs QA–QC (the T-state) and <b>A3–A6</b> from the IR outputs Q1–Q4 (the opcode). Ground <b>A7–A12</b>, <b>~CE</b> and <b>~OE</b>; tie <b>~WE</b> to +5 V – the EEPROM is only read in the circuit.',
+        hint: 'The address is opcode·8 + T-state: NOOP (0000) at T2 is 0 0000 0000 0010 on A12–A0 (Task 5.1.2).',
+        check(q) {
+          const e = q.all('eeprom')[0], { cnt, ir } = cuParts(q);
+          if (!e) return false;
+          if (!cnt || !ir) return 'The T-state counter and the instruction register are needed.';
+          if (!q.gnd(e, 'GND')) return 'Ground the EEPROM: GND is pin 14.';
+          if (!(q.v(q.n(e, 'VCC')) > 4.5)) return 'Power the EEPROM: VCC (pin 28) to +5 V.';
+          if (!same(nodes(q, e, ['A0', 'A1', 'A2']), nodes(q, cnt, ['QA', 'QB', 'QC']))) return 'Connect the counter outputs QA, QB, QC to A0, A1, A2.';
+          if (!same(nodes(q, e, ['A3', 'A4', 'A5', 'A6']), nodes(q, ir, R4))) return 'Connect the IR outputs Q1–Q4 to A3–A6.';
+          for (let k = 7; k < 13; k++) if (!q.gnd(e, 'A' + k)) return `Ground A${k} – unused address pins must not float.`;
+          if (!q.gnd(e, '~CE') || !q.gnd(e, '~OE')) return 'Ground ~CE and ~OE, so the EEPROM always drives its outputs.';
+          if (!hi(q, q.n(e, '~WE'))) return 'Tie ~WE to +5 V, so the circuit can never write to the EEPROM.';
+          return true;
+        },
+        ok: 'Together, the opcode and the T-state form an address – the instruction bits select the opcode and the T-state the execution phase (Task 4.2). Every address holds one micro-instruction.',
+      },
+      {
+        title: '5 – Program the fetch cycle (EEPROM 1)',
+        text: 'Connect eight logic outputs [[logicout]] to IO0–IO7 and name them after the control signals they carry: <b>PCHO, PCLO, MARHIN, MARLIN, RAMOUT, IRIN, PC++, CLR</b> (any order). Then select the EEPROM and write its <b>Contents</b>: first a <code>bits</code> line with the names in IO0…IO7 order, then the fetch cycle for every opcode:<br><code>* T0 : PCHO MARHIN</code><br><code>* T1 : PCLO MARLIN</code><br><code>* T2 : RAMOUT IRIN PC++</code>',
+        hint: 'The Contents box explains the format. The bits line works like the comments above each EEPROM in the lab\'s Arduino sketch: it says which bit is which signal.',
+        check(q) {
+          if (!q.all('eeprom').length) return false;
+          const sig = signals(q), miss = missing(sig, SIG1);
+          if (miss.length) return `Connect logic outputs named ${miss.join(', ')} to EEPROM data pins.`;
+          const cells = [];
+          for (let op = 0; op < 16; op++) for (let t = 0; t < 3; t++) cells.push([op, t, FETCH[t]]);
+          return microCheck(q, sig, SIG1, cells) || true;
+        },
+        ok: 'T0–T2 are the same for every instruction: PC → MAR (high, then low nibble), then the RAM puts the instruction on the bus, the IR stores it and the PC moves on.',
+      },
+      {
+        title: '5.1 – NOOP, LDIA and LDIB (EEPROM 2)',
+        text: 'The register-load signals do not fit in EEPROM 1: place a second EEPROM, wired to the same address lines, with logic outputs <b>AIN</b> and <b>BIN</b> on its data pins. Fill in the rest of the micro-instruction table:<br>NOOP 0000: T3 CLR<br>LDIA 0001: T3 PCHO MARHIN · T4 PCLO MARLIN · T5 RAMOUT AIN PC++ · T6 CLR<br>LDIB 0010: the same as LDIA, but BIN at T5 (the empty rows of the table)<br>Each EEPROM gets the rows of its own signals: <code>0001 T5 : RAMOUT PC++</code> in EEPROM 1 and <code>0001 T5 : AIN</code> in EEPROM 2.',
+        hint: 'A <code>* T3 : CLR</code> line before the opcode rows ends every unknown instruction at T3 – a later line overrides it.',
+        check(q) {
+          if (q.all('eeprom').length < 2) return q.all('eeprom').length ? 'Place a second EEPROM for AIN and BIN.' : false;
+          const sig = signals(q), miss = missing(sig, [...SIG1, ...SIG2]);
+          if (miss.length) return `Connect logic outputs named ${miss.join(', ')} to EEPROM data pins.`;
+          const e2 = q.all('eeprom').find((e) => e !== sig.PCHO.e);
+          if (!e2 || !same(['A0', 'A1', 'A2', 'A3', 'A4', 'A5', 'A6'].map((p) => q.n(e2, p)), ['A0', 'A1', 'A2', 'A3', 'A4', 'A5', 'A6'].map((p) => q.n(sig.PCHO.e, p)))) return 'Wire the second EEPROM\'s address pins exactly like the first one.';
+          const cells = [];
+          for (const op of [0, 1, 2]) MICRO[op].forEach((want, t) => { if (t >= 3) cells.push([op, t, want]); });
+          return microCheck(q, sig, [...SIG1, ...SIG2], cells) || true;
+        },
+        ok: 'The control word is now 10 bits wide over two EEPROMs. In the lab, three EEPROMs give 24 bits, and 74HC138 decoders on some of them turn 3 bits into 8 mutually exclusive signals – more signals from fewer pins.',
+      },
+      {
+        title: '6 – Close the loop and run',
+        text: 'Two control signals act back on the control unit itself: <b>CLR</b> must clear the T-state counter (active low ~CLR – invert it with a spare 74HC14 gate), and <b>IRIN</b> must load the IR (G1 is an active-low enable – invert IRIN too). Then play RAM: set LDIB (0010) on the bus switches and clock through a whole instruction, then set NOOP (0000) and clock through another.',
+        hint: 'The 74HC163 clears on the next clock edge, so the CLR step lasts one whole T-state – NOOP takes 4 T-states, LDIB 7.',
+        act: [closeN(BS, 0b0010), ...pulses(7), closeN(BS, 0), ...pulses(5)],
+        check(q, mem) {
+          const { cnt, ir } = cuParts(q), sig = signals(q);
+          if (!cnt || !ir || !sig.CLR || !sig.IRIN) return false;
+          if (!inverted(q, sig.CLR.node, q.n(cnt, '~CLR'))) return 'Connect CLR through an inverter to ~CLR of the T-state counter.';
+          if (!inverted(q, sig.IRIN.node, q.n(ir, 'G1')) && !inverted(q, sig.IRIN.node, q.n(ir, 'G2'))) return 'Connect IRIN through an inverter to G1 of the IR.';
+          const t = val(q, nodes(q, cnt, ['QA', 'QB', 'QC']));
+          if (t === 0 && mem.t > 0) {
+            const op = stored(q, ir), want = op === 0 ? 3 : op === 1 || op === 2 ? 6 : null;
+            if (want != null && mem.t !== want) return `${OPN[op]} ended after T${mem.t} – it should end with CLR at T${want}.`;
+            if (want != null) (mem.done = mem.done || {})[op ? 'ld' : 'noop'] = 1;
+          }
+          mem.t = t;
+          const d = mem.done || {};
+          if (d.ld && d.noop) return true;
+          return `Run ${d.ld ? '' : 'an LDIA or LDIB'}${!d.ld && !d.noop ? ' and ' : ''}${d.noop ? '' : 'a NOOP'} instruction through to its CLR step.`;
+        },
+        ok: 'The microcoded control unit runs: the IR loads at T2 because the EEPROM says IRIN, and each instruction ends when its own row says CLR. Changing what an instruction does now means reprogramming the EEPROMs, not rewiring – the advantage of microcode over hardwired logic.',
+      },
+    ],
+  };
+
+  EL.challengeList.push(clockLab, regLab, ramLab, aluLab, sregLab, pcLab, cuLab, microLab);
 })(globalThis.EL = globalThis.EL || {});

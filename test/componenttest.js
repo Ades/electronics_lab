@@ -50,7 +50,7 @@ function mk(dt = 1e-5) {
   ok('typeOrder lists every registered type once', keys.length === EL.typeOrder.length && EL.typeOrder.every((k) => T[k]) && new Set(EL.typeOrder).size === keys.length, `${keys.length} types`);
   const bad = keys.filter((k) => { const t = T[k]; return t.type !== k || !t.name || !t.cat || !(Array.isArray(t.pins) || typeof t.pins === 'function') || !Array.isArray(t.props) || !t.box || typeof t.draw !== 'function'; });
   ok('every type has type/name/cat/pins/props/box/draw', bad.length === 0, bad.join(' '));
-  const badProps = keys.flatMap((k) => T[k].props.filter((p) => !p.key || !['num', 'select', 'bool', 'text'].includes(p.kind) || !('def' in p)).map((p) => k + '.' + p.key));
+  const badProps = keys.flatMap((k) => T[k].props.filter((p) => !p.key || !['num', 'select', 'bool', 'text', 'code'].includes(p.kind) || !('def' in p)).map((p) => k + '.' + p.key));
   ok('every prop has key, kind and default', badProps.length === 0, badProps.join(' '));
   const badSel = keys.flatMap((k) => T[k].props.filter((p) => p.kind === 'select' && !p.options.some(([v]) => v === p.def)).map((p) => k + '.' + p.key));
   ok('select defaults are among their options', badSel.length === 0, badSel.join(' '));
@@ -383,6 +383,28 @@ function mk(dt = 1e-5) {
   const bad = vals.filter(([, v]) => typeof v !== 'string' || /undefined|NaN/.test(v));
   ok('value() strings are well-formed for default props', bad.length === 0, bad.map((x) => x.join('=')).join(' '));
   ok('resistor value string is "1 kΩ"', T.res.value({ props: { R: 1000 } }).replace(/\s/g, '') === '1kΩ', T.res.value({ props: { R: 1000 } }));
+}
+
+/* ================= EEPROM ================= */
+{
+  const P = EL.eepromParse;
+  const r = P('bits PCHO PCLO MARHIN\n* T0 : PCHO MARHIN   # fetch\n0001 T1 : PCLO\n0x10 : 0b101\n9 : 255');
+  ok('EEPROM table: * rows, opcode rows, raw bytes, later lines override', !r.error && r.data[0] === 5 && r.data[8] === 5 && r.data[16] === 5 && r.data[9] === 255 && P('bits A B\n0011 T4 : B').data[0b0011100] === 2 && r.data[1] === 0, r.error || '');
+  ok('EEPROM table: errors name the line', /^Line 2:/.test(P('bits A\n0001 T1 : B').error || '') && /^Line 1:/.test(P('hello').error || '') && /^Line 1:/.test(P('0x2000 : 1').error || ''));
+  const s = mk(1e-6), e = s.c('eeprom', { code: 'bits X Y\n0001 T2 : Y\n0b0001010 : 0b10000001' });
+  s.to(e, 'VCC', '+5'); s.to(e, 'GND', 'GND'); s.to(e, '~CE', 'GND'); s.to(e, '~WE', '+5');
+  const oe = s.c('logicin', { state: false }), lin = [0, 1, 2, 3].map((k) => s.c('logicin', { state: [0, 1, 0, 1][k] === 1 })); // address 0b1010 = opcode 1, T2
+  // drive ~OE and A0–A3 by placing the logic inputs' pins on the EEPROM's pins
+  const place = (src, pin) => { const p = C.absPins(e).find((q) => q.name === pin); src.x = p.x; src.y = p.y; };
+  place(oe, '~OE'); ['A0', 'A1', 'A2', 'A3'].forEach((a, k) => place(lin[k], a));
+  for (let k = 4; k < 13; k++) s.to(e, 'A' + k, 'GND');
+  s.build().run(2e-5);
+  const byte = () => [0, 1, 2, 3, 4, 5, 6, 7].reduce((a, k) => a | ((s.v(e, 'IO' + k) > 2.5) << k), 0);
+  ok('EEPROM outputs the byte at its address', byte() === 0b10000001, byte().toString(2));
+  ok('EEPROM read-out names the active signals', s.m(e).rows.find((x) => x[0] === 'Signals')[1] === 'X', JSON.stringify(s.m(e).rows.slice(0, 3)));
+  oe.props.state = true; s.rebuild().run(2e-5);
+  const hiZ = s.net.compEls.get(e.id).els.some((x) => x.levels && x.levels.slice(13, 21).every((l) => l === null));
+  ok('EEPROM outputs float while ~OE is high', hiZ);
 }
 
 console.log(`\n${count - fails}/${count} passed`);

@@ -222,11 +222,11 @@
         this.live();
       }
       const acts = [['rotate', 'Rotate', () => ed.rotateSelection(1)], ['flip', 'Flip', () => ed.flipSelection()]];
-      if (t.measure && C.absPins(c).length >= 2 && c.type !== 'ic' && !['vmeter', 'ameter'].includes(c.type)) {
+      if (t.measure && C.absPins(c).length >= 2 && !t.chip && !['vmeter', 'ameter'].includes(c.type)) {
         acts.push(['scope', 'Plot current', () => app.addTrace({ kind: 'comp', id: c.id, q: 'i' })]);
         acts.push(['scope', 'Plot voltage', () => app.addTrace({ kind: 'comp', id: c.id, q: 'v' })]);
       }
-      if (t.measure && c.type !== 'ic') acts.push(['table', 'Add to table', () => {
+      if (t.measure && !t.chip) acts.push(['table', 'Add to table', () => {
         const st = app.liveState(c), m = st ? t.measure(c, st) : { V: 0, I: 0 };
         let n = 0;
         if (m.V !== undefined && app.table.addColumn({ kind: 'comp', id: c.id, q: 'v' }, true)) n++;
@@ -282,6 +282,11 @@
         const i = h('input', { type: 'checkbox', class: 'switch', onchange: (e) => set(e.target.checked) });
         i.checked = !!c.props[p.key];
         return h('label', { class: 'field check' }, h('span', { class: 'field-label' }, p.label), i);
+      }
+      if (p.kind === 'code') {
+        const ta = h('textarea', { class: 'code small', spellcheck: 'false', onchange: (e) => set(e.target.value) });
+        ta.value = c.props[p.key] ?? '';
+        return h('div', { class: 'field code-field' }, h('div', { class: 'field-label' }, p.label), ta);
       }
       if (p.kind === 'text') return this._field(p.label, h('input', { class: 'inp', value: c.props[p.key] ?? '', onchange: (e) => set(e.target.value) }));
       // numeric (SI prefixes allowed)

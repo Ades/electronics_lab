@@ -12,7 +12,7 @@ A graphical electronics simulator that runs in the browser with no build step an
   - Passive: R, C, electrolytic C, L, potentiometer, photoresistor (LDR, with an illuminance slider), lamp.
   - Semiconductors: diode, 1N4148, BAT85 (Schottky), Zener, LED, NPN/PNP, BC547 (A/B/C), N/P-MOSFET, op-amp.
   - Switches: toggle switch, push button, changeover switch.
-  - Logic: gates with 2–4 inputs, logic input/output, clock, 7-segment display.
+  - Logic: gates with 2–4 inputs, logic input/output, clock, 7-segment display, EEPROM (AT28C64B) whose contents are written as a table – raw bytes or named microcode signals per opcode and T-state.
 - **Standard ICs** (54) with their real pinouts and pin numbers. Each IC needs its supply pins connected to work.
   - Analog, timer & power: NE555, LM358, LM741, CA3240, LM393 comparator, LM7805 regulator.
   - 74xx gates: 00, 02, 04, 08, 10, 11, 14 (Schmitt), 20, 27, 32, 86, 125 (tri-state).
@@ -42,7 +42,7 @@ A graphical electronics simulator that runs in the browser with no build step an
   - *Capacitors & timing:* RC charging, RC low-/high-pass filters, 555 blinker, 555 one-shot timer.
   - *Op-amps:* non-inverting amplifier, inverting amplifier with virtual ground, comparator and PWM.
   - *Digital logic:* switches as AND/OR, NAND is universal, binary full adder, SR latch, binary/decade counter.
-  - *4-bit computer* (lab sessions 1–4 of the computer-architecture course): the clock, registers, a bus with a four-word RAM, the ALU of gates, the 74LS181 ALU with a status register, the program counter, and a hardwired control unit with T-state sequencer, instruction register and decoder.
+  - *4-bit computer* (lab sessions 1–4 of the computer-architecture course): the clock, registers, a bus with a four-word RAM, the ALU of gates, the 74LS181 ALU with a status register, the program counter with the X/Y registers, a hardwired control unit with T-state sequencer, instruction register and decoder, and the microcoded control unit with two EEPROMs.
   - A panel over the canvas shows one step at a time and checks your circuit live (connections, values, measured voltages and currents, frequency response, pulse timing, logic truth tables) with hints when something is wrong. Part names in the text are clickable to place the part. The chooser can filter by level, progress is saved in the browser, and each challenge can show its solution.
 - **CircuiTikZ export.** Produces a complete standalone `.tex` document or just the `circuitikz` environment, in European or American style.
 

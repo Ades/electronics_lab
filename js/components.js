@@ -20,6 +20,8 @@
   const sel = (key, label, def, options) => ({ key, label, def, kind: 'select', options });
   const bool = (key, label, def) => ({ key, label, def, kind: 'bool' });
   const txt = (key, label, def) => ({ key, label, def, kind: 'text' });
+  /** Multi-line text (a program or a table), edited in a text area. */
+  const code = (key, label, def) => ({ key, label, def, kind: 'code' });
 
   /* ---------- measurement helpers ---------- */
   const twoMeasure = (c, st) => {
@@ -832,7 +834,7 @@
 
   /* ================= Integrated circuits ================= */
   reg('ic', {
-    name: 'Integrated circuit', cat: 'ICs', prefix: 'U', hidden: true, ownLabel: true,
+    name: 'Integrated circuit', cat: 'ICs', prefix: 'U', hidden: true, ownLabel: true, chip: true,
     pins: (c) => { const d = EL.ics.get(c.props.ic); return d ? EL.ics.geom(d).pins : []; },
     box: (c) => { const d = EL.ics.get(c.props.ic); return d ? EL.ics.geom(d).box : { x1: -3, y1: -2, x2: 3, y2: 2 }; },
     props: [],
@@ -844,6 +846,18 @@
         g.text('missing IC', 0, 0, { size: 0.6, color: g.th.danger });
         return;
       }
+      drawIC(g, c, def);
+    },
+    build(c, n, B, ctx) { const d = EL.ics.get(c.props.ic); if (d) EL.ics.build(d, n, B, ctx); },
+    measure(c, st) {
+      const d = EL.ics.get(c.props.ic);
+      if (!d) return {};
+      return { rows: icRows(d, st) };
+    },
+  });
+  const icRows = (d, st) => EL.ics.geom(d).pins.map((p, i) => [`${p.num} ${p.name.replace('~', '/')}`, U.fmt(st.v[i], 'V', 3, true)]);
+  /** Draw an IC body with its pins, names and numbers (standard ICs and the EEPROM). */
+  function drawIC(g, c, def) {
       const G = EL.ics.geom(def), b = G.body;
       G.pins.forEach((p, i) => {
         let ex = p.x, ey = p.y;
@@ -864,12 +878,92 @@
       if (c.label && g.showLabels !== false) g.text(c.label, b.x1, b.y1 - 0.5, { size: 0.6, weight: 650, align: 'left', color: g.th.label });
       if (def.layout === 'dip' || (b.y2 - b.y1) > 4) g.text(def.title || '', 0, cy + 0.4, { size: 0.4, color: g.th.muted, maxWidth: b.x2 - b.x1 - 1 });
       if (g.st && g.st.els.some((e) => e.powered === false)) g.text('no power', 0, b.y2 - (def.layout === 'dip' ? 1 : 1.4), { size: 0.45, color: g.th.danger, weight: 600 });
+  }
+
+  /* ---- EEPROM (AT28C64B) with its contents as a text table ---- */
+  const EEP = {
+    id: '28C64', name: 'AT28C64B', title: '8K × 8 EEPROM', layout: 'func', w: 10,
+    pins: [...[10, 9, 8, 7, 6, 5, 4, 3, 25, 24, 21, 23, 2].map((num, k) => ({ name: 'A' + k, num, side: 'L' })),
+      ...[11, 12, 13, 15, 16, 17, 18, 19].map((num, k) => ({ name: 'IO' + k, num, side: 'R' })),
+      { name: '~CE', num: 20, side: 'R' }, { name: '~OE', num: 22, side: 'R' }, { name: '~WE', num: 27, side: 'R' },
+      { name: 'VCC', num: 28, side: 'T' }, { name: 'GND', num: 14, side: 'B' }],
+  };
+  EL.eepromDef = EEP;
+  const EEP_TEMPLATE = `# EEPROM contents – one entry per line, # starts a comment.
+#   address : byte          e.g.  0x0A : 0b00010010   (hex, binary or decimal)
+#   bits NAME0 … NAME7      names for IO0 … IO7, then a row of names sets those bits:
+#   opcode Tn : NAMES       address = opcode·8 + n  (opcode on A3–A6, T-state on A0–A2)
+#   * Tn : NAMES            the same row for all 16 opcodes (e.g. the fetch cycle)
+# Addresses that are not listed hold 0. A later line overrides an earlier one.
+`;
+  const numLit = (t) => { const v = /^0b[01]+$/i.test(t) ? parseInt(t.slice(2), 2) : /^0x[0-9a-f]+$/i.test(t) ? parseInt(t, 16) : /^\d+$/.test(t) ? +t : NaN; return v; };
+  /** Parse an EEPROM table into {data: Uint8Array(8192), error, bits}. */
+  EL.eepromParse = (text) => {
+    const data = new Uint8Array(8192);
+    let bits = [], error = null;
+    String(text || '').split(/\n/).forEach((raw, ln) => {
+      if (error) return;
+      const line = raw.replace(/#.*$/, '').trim();
+      if (!line) return;
+      const fail = (m) => { error = `Line ${ln + 1}: ${m}`; };
+      const m0 = line.match(/^bits\s+(.+)$/i);
+      if (m0) { bits = m0[1].trim().split(/\s+/).map((x) => x.toUpperCase()); if (bits.length > 8) fail('at most 8 bit names'); return; }
+      const m1 = line.match(/^(\S+)\s*:\s*(\S+)$/);
+      if (m1 && !/^T/i.test(m1[1])) {
+        const a = numLit(m1[1]), v = numLit(m1[2]);
+        if (!(a >= 0 && a < 8192)) return fail(`bad address "${m1[1]}"`);
+        if (!(v >= 0 && v < 256)) return fail(`bad byte "${m1[2]}"`);
+        data[a] = v; return;
+      }
+      const m2 = line.match(/^(\*|[01]{4}|0x[0-9a-f]|\d+)\s+T([0-7])\s*:?\s*(.*)$/i);
+      if (!m2) return fail('expected "address : byte", "bits …" or "opcode Tn : names"');
+      const op = m2[1] === '*' ? null : /^[01]{4}$/.test(m2[1]) ? parseInt(m2[1], 2) : numLit(m2[1]);
+      if (op != null && !(op >= 0 && op < 16)) return fail(`bad opcode "${m2[1]}"`);
+      let v = 0;
+      for (const nm of m2[3].split(/[\s,]+/).filter(Boolean)) {
+        if (nm === '-') continue;
+        const k = bits.indexOf(nm.toUpperCase());
+        if (k < 0) return fail(`"${nm}" is not in the bits line`);
+        v |= 1 << k;
+      }
+      for (let o = 0; o < 16; o++) if (op == null || o === op) data[(o << 3) | +m2[2]] = v;
+    });
+    return { data, error, bits };
+  };
+  const EEP_CACHE = new Map();
+  const eepParse = (text) => { let r = EEP_CACHE.get(text); if (!r) { if (EEP_CACHE.size > 20) EEP_CACHE.clear(); EEP_CACHE.set(text, (r = EL.eepromParse(text))); } return r; };
+  reg('eeprom', {
+    name: 'EEPROM (AT28C64B)', cat: 'Logic', prefix: 'U', ownLabel: true, chip: true,
+    desc: 'Read-only use of an 8K × 8 EEPROM: while ~CE and ~OE are low (and ~WE high) IO0–IO7 show the byte stored at address A12–A0, otherwise they are high-impedance. Write the contents in the Contents box – e.g. microcode: name the bits, then list the signals of every opcode and T-state. Writing through ~WE is not simulated.',
+    pins: EEP.pins.map((p, i) => { const g = EL.ics.geom(EEP).pins[i]; return { x: g.x, y: g.y, name: p.name }; }),
+    box: () => EL.ics.geom(EEP).box,
+    props: [code('code', 'Contents', EEP_TEMPLATE)],
+    noValue: true,
+    draw(g, c) {
+      drawIC(g, c, EEP);
+      const r = eepParse(c.props.code);
+      if (r.error) g.text('contents error', 0, 2, { size: 0.45, color: g.th.danger, weight: 600 });
     },
-    build(c, n, B, ctx) { const d = EL.ics.get(c.props.ic); if (d) EL.ics.build(d, n, B, ctx); },
+    build(c, n, B) {
+      const { data } = eepParse(c.props.code), P = {};
+      EEP.pins.forEach((p, i) => { P[p.name] = i; });
+      const A = [...Array(13)].map((_, k) => P['A' + k]), IO = [...Array(8)].map((_, k) => P['IO' + k]);
+      B.behav(n, {
+        vcc: P.VCC, gnd: P.GND, outputs: IO, rOut: 30,
+        init: () => ({ addr: 0 }),
+        logic(x) {
+          const addr = A.reduce((a, p, k) => a | (x.bit(p) << k), 0), on = !x.bit(P['~CE']) && !x.bit(P['~OE']) && x.bit(P['~WE']);
+          x.state.addr = addr;
+          IO.forEach((p, k) => x.out(p, on ? (data[addr] >> k) & 1 : null));
+        },
+      });
+    },
     measure(c, st) {
-      const d = EL.ics.get(c.props.ic);
-      if (!d) return {};
-      return { rows: EL.ics.geom(d).pins.map((p, i) => [`${p.num} ${p.name.replace('~', '/')}`, U.fmt(st.v[i], 'V', 3, true)]) };
+      const r = eepParse(c.props.code), e = st.els.find((x) => x.state && 'addr' in x.state), a = e ? e.state.addr : 0;
+      const rows = [['Address', `0x${a.toString(16).toUpperCase().padStart(4, '0')} (T${a & 7}, opcode ${((a >> 3) & 15).toString(2).padStart(4, '0')})`], ['Byte', r.data[a].toString(2).padStart(8, '0')]];
+      if (r.bits.length) rows.push(['Signals', r.bits.filter((_, k) => (r.data[a] >> k) & 1).join(' ') || '–']);
+      if (r.error) rows.push(['Error', r.error]);
+      return { rows: rows.concat(icRows(EEP, st)), tipRows: rows };
     },
   });
 
@@ -912,7 +1006,7 @@
     ['Semiconductors', ['diode', 'd1n4148', 'bat85', 'zener', 'led', 'npn', 'pnp', 'bc547', 'nmos', 'pmos', 'opamp']],
     ['Switches', ['switch', 'button', 'spdt']],
     ['Meters & probes', ['vmeter', 'ameter', 'probe']],
-    ['Logic', ['logicin', 'logicout', 'clock', 'and', 'nand', 'or', 'nor', 'xor', 'xnor', 'not', 'buf', 'seg7']],
+    ['Logic', ['logicin', 'logicout', 'clock', 'and', 'nand', 'or', 'nor', 'xor', 'xnor', 'not', 'buf', 'seg7', 'eeprom']],
     ['Annotation', ['label', 'port', 'text']],
   ];
 
