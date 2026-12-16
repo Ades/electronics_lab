@@ -293,8 +293,10 @@
       }
       if (hit && (hit.kind === 'comp' || hit.kind === 'wire')) {
         const obj = hit.comp || hit.wire;
+        // Shift: a click toggles the part in the selection (on mouse-up), a drag moves it free of its wires.
+        const unselect = e.shiftKey && this.sel.has(obj);
         if (e.shiftKey) {
-          if (this.sel.has(obj)) this.sel.delete(obj); else this.sel.add(obj);
+          this.sel.add(obj);
         } else if (!this.sel.has(obj)) {
           this.sel = new Set([obj]);
         }
@@ -302,6 +304,7 @@
         const t = hit.comp && EL.types[hit.comp.type];
         if (t && t.press) { t.press(hit.comp, true); this.app.interactChanged(); }
         this._startMove(m.gx, m.gy, obj);
+        this.drag.unselect = unselect;
         this.needsRender = true;
         return;
       }
@@ -323,7 +326,7 @@
         if (a || b) rubber.push({ w, a, b, o: { x1: w.x1, y1: w.y1, x2: w.x2, y2: w.y2 } });
       }
       this.drag = {
-        kind: 'move', gx, gy, dx: 0, dy: 0, moved: false, obj,
+        kind: 'move', gx, gy, dx: 0, dy: 0, moved: false, obj, detach: false,
         comps: comps.map((c) => ({ c, x: c.x, y: c.y })),
         wires: wires.map((w) => ({ w, o: { x1: w.x1, y1: w.y1, x2: w.x2, y2: w.y2 } })),
         rubber,
@@ -342,14 +345,17 @@
         return;
       }
       if (d && d.kind === 'move') {
-        const dx = m.gx - d.gx, dy = m.gy - d.gy;
-        if (dx !== d.dx || dy !== d.dy) {
-          d.dx = dx; d.dy = dy; d.moved = true;
+        const dx = m.gx - d.gx, dy = m.gy - d.gy, detach = e.shiftKey;
+        if (dx !== d.dx || dy !== d.dy || detach !== d.detach) {
+          d.dx = dx; d.dy = dy; d.detach = detach;
+          if (dx || dy) d.moved = true;
           for (const it of d.comps) { it.c.x = it.x + dx; it.c.y = it.y + dy; }
           for (const it of d.wires) { it.w.x1 = it.o.x1 + dx; it.w.y1 = it.o.y1 + dy; it.w.x2 = it.o.x2 + dx; it.w.y2 = it.o.y2 + dy; }
+          // Wires attached to the moved pins stretch along, unless Shift is held: then they stay put (disconnected).
+          const fx = detach ? 0 : dx, fy = detach ? 0 : dy;
           for (const r of d.rubber) {
-            r.w.x1 = r.o.x1 + (r.a ? dx : 0); r.w.y1 = r.o.y1 + (r.a ? dy : 0);
-            r.w.x2 = r.o.x2 + (r.b ? dx : 0); r.w.y2 = r.o.y2 + (r.b ? dy : 0);
+            r.w.x1 = r.o.x1 + (r.a ? fx : 0); r.w.y1 = r.o.y1 + (r.a ? fy : 0);
+            r.w.x2 = r.o.x2 + (r.b ? fx : 0); r.w.y2 = r.o.y2 + (r.b ? fy : 0);
           }
           this.conn = C.connectionInfo(this.app.doc);
           this.needsRender = true;
@@ -385,7 +391,10 @@
         const t = d.obj && d.obj.type && EL.types[d.obj.type];
         if (t && t.press) { t.press(d.obj, false); this.app.interactChanged(); }
         if (d.moved) this.app.commit();
-        else if (t && t.click && t.click(d.obj)) this.app.interactChanged(true);
+        else {
+          if (d.unselect) { this.sel.delete(d.obj); this.app.selectionChanged(); }
+          if (t && t.click && t.click(d.obj)) this.app.interactChanged(true);
+        }
         this.needsRender = true;
         return;
       }

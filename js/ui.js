@@ -441,7 +441,7 @@
         <div>
           <h4>Editing</h4>
           <table>
-            ${k('W', 'Wire tool (toggle)')}${k('V', 'Select tool')}${k('R', 'Rotate (Shift+R: other way)')}${k('F', 'Flip / mirror')}
+            ${k('W', 'Wire tool (toggle)')}${k('V', 'Select tool')}${k('R', 'Rotate (Shift+R: other way)')}${k('F', 'Flip / mirror')}${k('⇧Drag', 'Move a part off its wires (disconnect)')}
             ${k('⌫', 'Delete selection')}${k('M', 'Record a data-table row')}${k('⌘C ⌘V', 'Copy / paste')}${k('⌘D', 'Duplicate')}${k('⌘Z', 'Undo')}${k('⇧⌘Z', 'Redo')}${k('⌘A', 'Select all')}${k('Esc', 'Cancel / deselect')}
           </table>
           <h4>View</h4>
