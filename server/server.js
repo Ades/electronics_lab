@@ -2,11 +2,13 @@
 //   GET /api/state/:user  -> { state: {...} | null }
 //   PUT /api/state/:user  body { ... }  -> { ok: true }
 // Config (environment): DATABASE_URL, PGSCHEMA (default electronics_lab), PORT (default 3000),
-// STATIC_ROOT (optional, for local development: also serve the site from that folder).
+// STATIC_ROOT (optional: also serve the site from that folder – local development, and the Azure
+// image, where this one process serves both the site and the API).
 'use strict';
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const zlib = require('zlib');
 const { Pool } = require('pg');
 
 const SCHEMA = process.env.PGSCHEMA || 'electronics_lab';
@@ -18,15 +20,36 @@ const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 4 });
 const TABLE = `"${SCHEMA.replace(/"/g, '')}".challenge_state`;
 
 const STATIC_ROOT = process.env.STATIC_ROOT && path.resolve(process.env.STATIC_ROOT);
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.png': 'image/png' };
-const serveStatic = (pathname, res) => {
-  const file = path.join(STATIC_ROOT, path.normalize(decodeURIComponent(pathname)).replace(/^([/\\]|\.\.)+/, ''));
-  const f = file.endsWith(path.sep) || pathname === '/' ? path.join(file, 'index.html') : file;
-  if (!f.startsWith(STATIC_ROOT)) { res.writeHead(403); return res.end(); }
-  fs.readFile(f, (err, data) => {
-    if (err) { res.writeHead(404); return res.end('Not found'); }
-    res.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'application/octet-stream' });
-    res.end(data);
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.png': 'image/png', '.ico': 'image/x-icon' };
+const COMPRESS = new Set(['.html', '.js', '.css', '.svg', '.json']);
+const fileCache = new Map(); // path → { tag, mtime, type, raw, gz }
+/**
+ * Static files, revalidated on every load (Cache-Control: no-cache + ETag → 304), so a new deploy is
+ * never mixed with a stale cached script; text files are gzipped once and kept in memory.
+ */
+const serveStatic = (req, pathname, res) => {
+  let rel;
+  try { rel = path.normalize(decodeURIComponent(pathname)).replace(/^([/\\]|\.\.)+/, ''); } catch (e) { res.writeHead(400); return res.end(); }
+  let f = path.join(STATIC_ROOT, rel);
+  if (f !== STATIC_ROOT && !f.startsWith(STATIC_ROOT + path.sep)) { res.writeHead(403); return res.end(); }
+  if (pathname.endsWith('/')) f = path.join(f, 'index.html');
+  fs.stat(f, (err, st) => {
+    if (err || !st.isFile()) { res.writeHead(404, { 'Content-Type': 'text/plain' }); return res.end('Not found'); }
+    let e = fileCache.get(f);
+    if (!e || e.mtime !== st.mtimeMs) {
+      const raw = fs.readFileSync(f), ext = path.extname(f);
+      e = { mtime: st.mtimeMs, tag: `"${st.size.toString(36)}-${Math.floor(st.mtimeMs).toString(36)}"`, type: MIME[ext] || 'application/octet-stream',
+        raw, gz: COMPRESS.has(ext) && raw.length > 1024 ? zlib.gzipSync(raw, { level: 9 }) : null };
+      fileCache.set(f, e);
+    }
+    const head = { 'Content-Type': e.type, 'Cache-Control': 'no-cache', ETag: e.tag, Vary: 'Accept-Encoding' };
+    if (req.headers['if-none-match'] === e.tag) { res.writeHead(304, head); return res.end(); }
+    const gz = e.gz && /\bgzip\b/.test(req.headers['accept-encoding'] || '');
+    const body = gz ? e.gz : e.raw;
+    if (gz) head['Content-Encoding'] = 'gzip';
+    head['Content-Length'] = body.length;
+    res.writeHead(200, head);
+    res.end(req.method === 'HEAD' ? undefined : body);
   });
 };
 
@@ -66,7 +89,7 @@ async function recordProgress(user, p) {
 http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://x');
-    if (STATIC_ROOT && !url.pathname.startsWith('/api/')) return serveStatic(url.pathname, res);
+    if (STATIC_ROOT && !url.pathname.startsWith('/api/')) return serveStatic(req, url.pathname, res);
     if (url.pathname === '/api/health') return send(res, 200, { ok: true });
     const m = url.pathname.match(/^\/api\/state\/([^/]+)$/);
     if (!m) return send(res, 404, { error: 'Not found' });
