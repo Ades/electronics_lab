@@ -595,6 +595,7 @@
     draw(g, c) {
       g.lead(-2, 0, -1, 0, 0); g.lead(1, 0, 2, 0, 1);
       g.circle(0, 0, 1, 'bg'); g.text('A', 0, 0.03, { size: 0.9, weight: 650 });
+      g.text('+', -1.45, -0.5, { size: 0.5 }); // current into this pin reads positive
       meterBox(g, c, g.st && g.st.els[0] ? U.fmt(g.st.els[0].i, 'A', 4, true) : '— A');
     },
     build(c, n, B) { B.V(n[0], n[1], 0); },
