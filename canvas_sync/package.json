@@ -1,0 +1,8 @@
+{
+  "name": "electronics-lab-canvas-sync",
+  "private": true,
+  "description": "Sets Canvas 'Förberedelse Laboration N' grades from Electronics Lab challenge progress",
+  "main": "sync.js",
+  "scripts": { "start": "node sync.js", "once": "node sync.js --once", "dry": "node sync.js --dry-run" },
+  "dependencies": { "pg": "^8.13.0" }
+}

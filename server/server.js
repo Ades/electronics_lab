@@ -42,6 +42,27 @@ const readBody = (req) => new Promise((resolve, reject) => {
   req.on('error', reject);
 });
 
+const PROGRESS = `"${SCHEMA.replace(/"/g, '')}".challenge_progress`;
+/**
+ * Merge the completed checked steps of the active challenge into challenge_progress. The step set only
+ * grows (restarting a challenge never lowers progress); step_done_at is set when a new step appears.
+ */
+async function recordProgress(user, p) {
+  if (!p || typeof p.id !== 'string' || !/^[\w-]{1,64}$/.test(p.id)) return;
+  const total = p.total | 0;
+  const steps = Array.isArray(p.steps) ? [...new Set(p.steps.filter((i) => Number.isInteger(i) && i >= 0 && i < 1000))] : [];
+  if (!steps.length || total < 1) return;
+  await pool.query(
+    `INSERT INTO ${PROGRESS} AS cp (user_id, challenge_id, steps, steps_total, step_done_at)
+     VALUES ($1, $2, (SELECT array_agg(x ORDER BY x) FROM unnest($3::int[]) x), $4, now())
+     ON CONFLICT (user_id, challenge_id) DO UPDATE SET
+       steps = (SELECT array_agg(DISTINCT x ORDER BY x) FROM unnest(cp.steps || EXCLUDED.steps) x),
+       steps_total = EXCLUDED.steps_total,
+       step_done_at = CASE WHEN EXCLUDED.steps <@ cp.steps THEN cp.step_done_at ELSE now() END
+     WHERE NOT (EXCLUDED.steps <@ cp.steps) OR cp.steps_total <> EXCLUDED.steps_total`,
+    [user, p.id, steps, total]);
+}
+
 http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://x');
@@ -64,6 +85,7 @@ http.createServer(async (req, res) => {
         `INSERT INTO ${TABLE} (user_id, state, updated_at) VALUES ($1, $2, now())
          ON CONFLICT (user_id) DO UPDATE SET state = EXCLUDED.state, updated_at = now()`,
         [user, state]);
+      await recordProgress(user, state.progress);
       return send(res, 200, { ok: true });
     }
     send(res, 405, { error: 'Method not allowed' });

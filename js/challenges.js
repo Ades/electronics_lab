@@ -2102,8 +2102,12 @@
     /** The whole challenge state as one plain object. */
     getState() {
       const a = this.active;
+      // Completed checked steps of the active challenge: the server merges them into challenge_progress
+      // (with a timestamp), which canvas_sync turns into the Canvas preparation grade.
+      const checked = a ? a.ch.steps.map((s, i) => (s.check ? i : -1)).filter((i) => i >= 0) : [];
       return {
         active: a ? { id: a.ch.id, step: a.step, done: a.done, min: a.min } : null,
+        progress: a ? { id: a.ch.id, steps: checked.filter((i) => a.done[i]), total: checked.length } : null,
         done: [...this.doneSet],
         closed: [...this.closedThemes],
       };
