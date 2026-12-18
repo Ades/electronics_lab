@@ -175,15 +175,30 @@ const check = (name, cond, info) => { console.log((cond ? 'PASS ' : 'FAIL ') + n
 {
   // CA3240 as a single-supply voltage follower (9 V): follows 3 V, reaches 0 V, clips at V+ − 2 V
   const g = EL.ics.geom(EL.ics.get('CA3240')), at = (nm) => g.pins.find((p) => p.name === nm);
-  const mk = (vin) => {
-    const doc = { comps: [{ id: 'u', type: 'ic', x: 0, y: 0, rot: 0, props: { ic: 'CA3240' } },
-      { id: 'vp', type: 'rail', x: at('V+').x, y: at('V+').y, rot: 0, props: { V: 9 } }, { id: 'g', type: 'gnd', x: at('V-').x, y: at('V-').y, rot: 0, props: {} },
-      { id: 'in', type: 'rail', x: at('IN1+').x, y: at('IN1+').y, rot: 0, props: { V: vin } }],
-      wires: [{ x1: at('OUT1').x, y1: at('OUT1').y, x2: at('IN1-').x, y2: at('IN1-').y }] };
-    return run(doc, 1e-4, 1e-6, (e, n) => V(e, n, at('OUT1').x + ',' + at('OUT1').y)).out.pop()[1];
-  };
+  const follower = (vin) => ({ comps: [{ id: 'u', type: 'ic', x: 0, y: 0, rot: 0, props: { ic: 'CA3240' } },
+    { id: 'vp', type: 'rail', x: at('V+').x, y: at('V+').y, rot: 0, props: { V: 9 } }, { id: 'g', type: 'gnd', x: at('V-').x, y: at('V-').y, rot: 0, props: {} },
+    { id: 'in', type: 'rail', x: at('IN1+').x, y: at('IN1+').y, rot: 0, props: { V: vin } }],
+    wires: [{ x1: at('OUT1').x, y1: at('OUT1').y, x2: at('IN1-').x, y2: at('IN1-').y }] });
+  const mk = (vin) => run(follower(vin), 1e-4, 1e-6, (e, n) => V(e, n, at('OUT1').x + ',' + at('OUT1').y)).out.pop()[1];
   const a = mk(3), b = mk(0), c = mk(8.5);
   check('CA3240 follower', Math.abs(a - 3) < 1e-3 && Math.abs(b) < 0.02 && Math.abs(c - 7) < 0.02, `3 V → ${a.toFixed(4)}, 0 V → ${b.toFixed(4)}, 8.5 V → ${c.toFixed(3)}`);
+
+  // The same follower while the user turns the input and the supply (Lab 3, 3.1.1–3.1.2): the engine
+  // is rebuilt and keeps its state, so Newton starts with the output at a rail. It used to flip
+  // between the rails (or between ±the edge of the linear band) and freeze a few mV – or volts – off.
+  const doc = follower(0);
+  let net = null, eng = null, worst = 0, nonConv = 0;
+  const seq = [[0, 7], [10, 7], [0.6, 5], [3.6, 7], [0.4, 7], [0.6, 6], [3.4, 6], [1.8, 5.6], [-10, 5.6], [2.6, 7]];
+  for (const [vin, vp] of seq) {
+    doc.comps.find((x) => x.id === 'in').props.V = vin; doc.comps.find((x) => x.id === 'vp').props.V = vp;
+    const n2 = C.buildNetlist(doc); eng = C.makeEngine(n2, eng, net); net = n2; eng.dt = 2e-6;
+    const nc = eng.nonConv;
+    for (let i = 0; i < 50; i++) eng.step();
+    nonConv += eng.nonConv - nc;
+    const want = Math.min(Math.max(vin, 0.01), vp - 2);
+    worst = Math.max(worst, Math.abs(V(eng, net, at('OUT1').x + ',' + at('OUT1').y) - want));
+  }
+  check('CA3240 follower after rebuilds converges', worst < 1e-3 && nonConv === 0, `worst error ${(worst * 1e3).toFixed(3)} mV, ${nonConv} non-converged steps`);
 }
 console.log(fails ? `\n${fails} FAILED` : '\nAll passed');
 process.exit(fails ? 1 : 0);

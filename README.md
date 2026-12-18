@@ -85,5 +85,6 @@ node test/ictest.js                 # functional checks of the standard IC libra
 node test/componenttest.js          # component registry, pins and the behaviour of the basic parts
 node test/parttest.js               # parts added for the DA215A labs
 node test/challengetest.js          # replays every challenge on its reference solution and checks each step
+node test/spicetest.js              # compares the operating point of every analog solution (and pot sweeps) with ngspice (brew install ngspice; skipped without it)
 node test/tikzexport.js /tmp/out    # writes .tex files for the examples and every component
 ```

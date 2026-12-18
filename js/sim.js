@@ -359,7 +359,7 @@
       this.n = [np, nn, out]; this.nBranch = 1; this.nonlinear = true;
       this.A = o.gain || 1e5; this.vhi = o.vhi ?? 15; this.vlo = o.vlo ?? -15;
       this.rails = o.rails || null; this.drop = o.drop || [0, 0];
-      this.i = 0;
+      this.i = 0; this.vdL = 0;
     }
     stamp(S) {
       const [np, nn, out] = this.n, k = this.br;
@@ -369,8 +369,21 @@
         lo = S.v(this.rails[1]) + this.drop[1];
         if (hi < lo) hi = lo;
       }
-      const vd = S.v(np) - S.v(nn);
       const mid = (hi + lo) / 2, h = Math.max((hi - lo) / 2, 1e-6);
+      // Input limiting (like pnjlim for diodes): the linear band is only ~h/A ≈ 25 µV wide. Outside it
+      // the linearisation says "the output stays at the rail", so with feedback (a follower) Newton
+      // jumps from one rail to the other and only converges by luck – the output froze at a wrong
+      // value. So vd may not cross to the other side in one iteration: it stops at 0, where the slope
+      // is the full gain A and the linearisation sees the feedback (at the band edge the slope is only
+      // ~A/100, and a follower then flips between ±edge for ever, a few mV off). On its way out into
+      // saturation vd may at most double: a comparator that really saturates gets there in ~15 iterations.
+      let vd = S.v(np) - S.v(nn);
+      const edge = (3 * h) / this.A, vdL = this.vdL;
+      if (Math.abs(vd) > edge) {
+        if (vd * vdL < 0) vd = 0;
+        else if (Math.abs(vd) > 2 * Math.abs(vdL)) vd = Math.sign(vd) * Math.max(edge, 2 * Math.abs(vdL));
+      }
+      this.vdL = vd;
       const th = Math.tanh((this.A * vd) / h);
       // + 1: deep in saturation tanh' underflows to 0 and Newton, started far from the solution
       // (e.g. after nets merged on a rewire), would flip between the rails forever. A small slope
@@ -384,6 +397,7 @@
     }
     accept(S) { this.i = S.brI(this.br); }
   }
+  OpAmp.prototype.stateKeys = ['vdL'];
 
   /**
    * Behavioural digital/mixed block. Inputs are read from the previous accepted time step,
